@@ -142,56 +142,102 @@
                     <p class="mt-1 text-xs text-slate-500">{{ __('clinical.eyeExamHint') }}</p>
                 </div>
 
-                <div class="grid gap-5 md:grid-cols-2">
-                    @foreach (['left' => __('clinical.leftEye'), 'right' => __('clinical.rightEye')] as $side => $sideLabel)
-                        @php
-                            $prefix = $side.'Eye';
-                            $column = $side === 'right' ? 'right_eye_' : 'left_eye_';
-                        @endphp
-                        <fieldset class="rounded-xl border border-slate-200 p-4">
-                            <legend class="px-1 text-sm font-semibold text-slate-700">{{ $sideLabel }}</legend>
-                            <div class="mt-2 grid gap-3 sm:grid-cols-2">
-                                <div>
-                                    <label class="label" for="{{ $prefix }}-acuity">{{ __('clinical.visualAcuity') }}</label>
-                                    <input class="input-field" id="{{ $prefix }}-acuity" name="{{ $prefix }}VisualAcuity" type="text" maxlength="32"
-                                           value="{{ old($prefix.'VisualAcuity', $editing?->{$column.'visual_acuity'} ?? '') }}">
-                                </div>
-                                <div>
-                                    <label class="label" for="{{ $prefix }}-iop">{{ __('clinical.intraocularPressure') }}</label>
-                                    <input class="input-field" id="{{ $prefix }}-iop" name="{{ $prefix }}IntraocularPressure" type="text" maxlength="16"
-                                           value="{{ old($prefix.'IntraocularPressure', $editing?->{$column.'intraocular_pressure'} ?? '') }}">
-                                </div>
-                                <div>
-                                    <label class="label" for="{{ $prefix }}-sphere">{{ __('clinical.sphere') }}</label>
-                                    <input class="input-field" id="{{ $prefix }}-sphere" name="{{ $prefix }}Sphere" type="text" maxlength="16"
-                                           value="{{ old($prefix.'Sphere', $editing?->{$column.'sphere'} ?? '') }}">
-                                </div>
-                                <div>
-                                    <label class="label" for="{{ $prefix }}-cylinder">{{ __('clinical.cylinder') }}</label>
-                                    <input class="input-field" id="{{ $prefix }}-cylinder" name="{{ $prefix }}Cylinder" type="text" maxlength="16"
-                                           value="{{ old($prefix.'Cylinder', $editing?->{$column.'cylinder'} ?? '') }}">
-                                </div>
-                                <div>
-                                    <label class="label" for="{{ $prefix }}-axis">{{ __('clinical.axis') }}</label>
-                                    <input class="input-field" id="{{ $prefix }}-axis" name="{{ $prefix }}Axis" type="text" maxlength="8"
-                                           value="{{ old($prefix.'Axis', $editing?->{$column.'axis'} ?? '') }}">
-                                </div>
-                                <div>
-                                    <label class="label" for="{{ $prefix }}-drugs">{{ __('clinical.rxDrugs') }}</label>
-                                    <input class="input-field" id="{{ $prefix }}-drugs" name="{{ $prefix }}Drugs" type="text" maxlength="2000"
-                                           value="{{ old($prefix.'Drugs', $editing?->{$column.'drugs'} ?? '') }}">
-                                </div>
-                            </div>
-                            <div class="mt-3">
-                                <label class="label" for="{{ $prefix }}-findings">{{ __('clinical.findings') }}</label>
-                                <textarea class="input-field min-h-16" id="{{ $prefix }}-findings" name="{{ $prefix }}Findings" rows="2" maxlength="2000"
-                                          @if ($errors->has($prefix.'Findings')) aria-invalid="true" @endif>{{ old($prefix.'Findings', $editing?->{$column.'findings'} ?? '') }}</textarea>
-                                @error($prefix.'Findings')
-                                    <p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>
-                                @enderror
-                            </div>
-                        </fieldset>
-                    @endforeach
+                <div class="overflow-hidden rounded-xl border border-slate-200">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm">
+                        <thead class="bg-slate-50">
+                            <tr>
+                                <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.eyeExamTitle') }}</th>
+                                <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.leftEye') }}</th>
+                                <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.rightEye') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            {{-- Visual acuity --}}
+                            <tr>
+                                <td class="px-3 py-2 text-xs font-medium text-slate-500">{{ __('clinical.visualAcuity') }}</td>
+                                <td class="px-3 py-2">
+                                    <input class="input-field w-full" id="leftEye-acuity" name="leftEyeVisualAcuity" type="text" maxlength="32"
+                                           value="{{ old('leftEyeVisualAcuity', $editing?->left_eye_visual_acuity ?? '') }}">
+                                </td>
+                                <td class="px-3 py-2">
+                                    <input class="input-field w-full" id="rightEye-acuity" name="rightEyeVisualAcuity" type="text" maxlength="32"
+                                           value="{{ old('rightEyeVisualAcuity', $editing?->right_eye_visual_acuity ?? '') }}">
+                                </td>
+                            </tr>
+                            {{-- Intraocular pressure --}}
+                            <tr>
+                                <td class="px-3 py-2 text-xs font-medium text-slate-500">{{ __('clinical.intraocularPressure') }}</td>
+                                <td class="px-3 py-2">
+                                    <input class="input-field w-full" id="leftEye-iop" name="leftEyeIntraocularPressure" type="text" maxlength="16"
+                                           value="{{ old('leftEyeIntraocularPressure', $editing?->left_eye_intraocular_pressure ?? '') }}">
+                                </td>
+                                <td class="px-3 py-2">
+                                    <input class="input-field w-full" id="rightEye-iop" name="rightEyeIntraocularPressure" type="text" maxlength="16"
+                                           value="{{ old('rightEyeIntraocularPressure', $editing?->right_eye_intraocular_pressure ?? '') }}">
+                                </td>
+                            </tr>
+                            {{-- RX (sphere/cylinder@axis) --}}
+                            <tr>
+                                <td class="px-3 py-2 text-xs font-medium text-slate-500">{{ __('clinical.rx') }}</td>
+                                <td class="px-3 py-2">
+                                    <div class="space-y-1">
+                                        <div class="flex items-center gap-1">
+                                            <input class="input-field" id="leftEye-sphere" name="leftEyeSphere" type="text" maxlength="16"
+                                                   value="{{ old('leftEyeSphere', $editing?->left_eye_sphere ?? '') }}" placeholder="{{ __('clinical.sphere') }}">
+                                            <input class="input-field" id="leftEye-cylinder" name="leftEyeCylinder" type="text" maxlength="16"
+                                                   value="{{ old('leftEyeCylinder', $editing?->left_eye_cylinder ?? '') }}" placeholder="{{ __('clinical.cylinder') }}">
+                                            <input class="input-field" id="leftEye-axis" name="leftEyeAxis" type="text" maxlength="8"
+                                                   value="{{ old('leftEyeAxis', $editing?->left_eye_axis ?? '') }}" placeholder="{{ __('clinical.axis') }}">
+                                        </div>
+                                        <p class="text-[10px] text-slate-400">{{ __('clinical.sphere') }} / {{ __('clinical.cylinder') }} @ {{ __('clinical.axis') }}</p>
+                                    </div>
+                                </td>
+                                <td class="px-3 py-2">
+                                    <div class="space-y-1">
+                                        <div class="flex items-center gap-1">
+                                            <input class="input-field" id="rightEye-sphere" name="rightEyeSphere" type="text" maxlength="16"
+                                                   value="{{ old('rightEyeSphere', $editing?->right_eye_sphere ?? '') }}" placeholder="{{ __('clinical.sphere') }}">
+                                            <input class="input-field" id="rightEye-cylinder" name="rightEyeCylinder" type="text" maxlength="16"
+                                                   value="{{ old('rightEyeCylinder', $editing?->right_eye_cylinder ?? '') }}" placeholder="{{ __('clinical.cylinder') }}">
+                                            <input class="input-field" id="rightEye-axis" name="rightEyeAxis" type="text" maxlength="8"
+                                                   value="{{ old('rightEyeAxis', $editing?->right_eye_axis ?? '') }}" placeholder="{{ __('clinical.axis') }}">
+                                        </div>
+                                        <p class="text-[10px] text-slate-400">{{ __('clinical.sphere') }} / {{ __('clinical.cylinder') }} @ {{ __('clinical.axis') }}</p>
+                                    </div>
+                                </td>
+                            </tr>
+                            {{-- Diagnostic findings --}}
+                            <tr>
+                                <td class="px-3 py-2 text-xs font-medium text-slate-500">{{ __('clinical.findings') }}</td>
+                                <td class="px-3 py-2">
+                                    <textarea class="input-field w-full min-h-16" id="leftEye-findings" name="leftEyeFindings" rows="2" maxlength="2000"
+                                              @if ($errors->has('leftEyeFindings')) aria-invalid="true" @endif>{{ old('leftEyeFindings', $editing?->left_eye_findings ?? '') }}</textarea>
+                                    @error('leftEyeFindings')
+                                        <p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>
+                                    @enderror
+                                </td>
+                                <td class="px-3 py-2">
+                                    <textarea class="input-field w-full min-h-16" id="rightEye-findings" name="rightEyeFindings" rows="2" maxlength="2000"
+                                              @if ($errors->has('rightEyeFindings')) aria-invalid="true" @endif>{{ old('rightEyeFindings', $editing?->right_eye_findings ?? '') }}</textarea>
+                                    @error('rightEyeFindings')
+                                        <p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>
+                                    @enderror
+                                </td>
+                            </tr>
+                            {{-- Rx drugs --}}
+                            <tr>
+                                <td class="px-3 py-2 text-xs font-medium text-slate-500">{{ __('clinical.rxDrugs') }}</td>
+                                <td class="px-3 py-2">
+                                    <input class="input-field w-full" id="leftEye-drugs" name="leftEyeDrugs" type="text" maxlength="2000"
+                                           value="{{ old('leftEyeDrugs', $editing?->left_eye_drugs ?? '') }}">
+                                </td>
+                                <td class="px-3 py-2">
+                                    <input class="input-field w-full" id="rightEye-drugs" name="rightEyeDrugs" type="text" maxlength="2000"
+                                           value="{{ old('rightEyeDrugs', $editing?->right_eye_drugs ?? '') }}">
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
 
                 <button type="submit" class="btn-primary">{{ $editing ? __('common.save') : __('clinical.saveVisit') }}</button>
