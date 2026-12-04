@@ -36,6 +36,8 @@ return [
     'cylinder' => 'ሲሊንደር',
     'axis' => 'አክሲስ',
     'findings' => 'ግኝቶች',
+    'rx' => 'RX (ስፌር/ሲሊንደር@አክሲስ)',
+    'rxDrugs' => 'የርዑት መድኃናት',
     'saveVisit' => 'ጉብኝት አስቀምጥ',
     'visitsTitle' => 'የጉብኝት ማስታወሻዎች',
     'visitsCount' => '{count} ጉብኝቶች',

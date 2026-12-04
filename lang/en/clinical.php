@@ -36,6 +36,8 @@ return [
     'cylinder' => 'Cylinder',
     'axis' => 'Axis',
     'findings' => 'Findings',
+    'rx' => 'RX (sphere/cylinder@axis)',
+    'rxDrugs' => 'Rx drugs',
     'saveVisit' => 'Save visit',
     'visitsTitle' => 'Visit notes',
     'visitsCount' => '{count} visits',

@@ -16,13 +16,30 @@
     $visitDateValue = old('visitDate', $editing?->visit_date?->format('Y-m-d') ?? $today);
 
     $eyeRows = function ($visit) {
+        $rx = function ($side) use ($visit): ?string {
+            $out = '';
+            $s = $visit->{"{$side}_eye_sphere"};
+            $c = $visit->{"{$side}_eye_cylinder"};
+            $a = $visit->{"{$side}_eye_axis"};
+            if ($s !== null) {
+                $out .= $s;
+            }
+            if ($c !== null) {
+                $out .= '/'.$c;
+            }
+            if ($a !== null) {
+                $out .= '@'.$a;
+            }
+
+            return $out !== '' ? $out : null;
+        };
+
         return [
-            __('clinical.visualAcuity') => [$visit->right_eye_visual_acuity, $visit->left_eye_visual_acuity],
-            __('clinical.sphere') => [$visit->right_eye_sphere, $visit->left_eye_sphere],
-            __('clinical.cylinder') => [$visit->right_eye_cylinder, $visit->left_eye_cylinder],
-            __('clinical.axis') => [$visit->right_eye_axis, $visit->left_eye_axis],
-            __('clinical.intraocularPressure') => [$visit->right_eye_intraocular_pressure, $visit->left_eye_intraocular_pressure],
-            __('clinical.findings') => [$visit->right_eye_findings, $visit->left_eye_findings],
+            __('clinical.visualAcuity') => [$visit->left_eye_visual_acuity, $visit->right_eye_visual_acuity],
+            __('clinical.intraocularPressure') => [$visit->left_eye_intraocular_pressure, $visit->right_eye_intraocular_pressure],
+            __('clinical.rx') => [$rx('left'), $rx('right')],
+            __('clinical.findings') => [$visit->left_eye_findings, $visit->right_eye_findings],
+            __('clinical.rxDrugs') => [$visit->left_eye_drugs, $visit->right_eye_drugs],
         ];
     };
 @endphp
@@ -126,7 +143,7 @@
                 </div>
 
                 <div class="grid gap-5 md:grid-cols-2">
-                    @foreach (['right' => __('clinical.rightEye'), 'left' => __('clinical.leftEye')] as $side => $sideLabel)
+                    @foreach (['left' => __('clinical.leftEye'), 'right' => __('clinical.rightEye')] as $side => $sideLabel)
                         @php
                             $prefix = $side.'Eye';
                             $column = $side === 'right' ? 'right_eye_' : 'left_eye_';
@@ -158,6 +175,11 @@
                                     <label class="label" for="{{ $prefix }}-axis">{{ __('clinical.axis') }}</label>
                                     <input class="input-field" id="{{ $prefix }}-axis" name="{{ $prefix }}Axis" type="text" maxlength="8"
                                            value="{{ old($prefix.'Axis', $editing?->{$column.'axis'} ?? '') }}">
+                                </div>
+                                <div>
+                                    <label class="label" for="{{ $prefix }}-drugs">{{ __('clinical.rxDrugs') }}</label>
+                                    <input class="input-field" id="{{ $prefix }}-drugs" name="{{ $prefix }}Drugs" type="text" maxlength="2000"
+                                           value="{{ old($prefix.'Drugs', $editing?->{$column.'drugs'} ?? '') }}">
                                 </div>
                             </div>
                             <div class="mt-3">
@@ -240,8 +262,8 @@
                                     <thead class="bg-slate-50">
                                         <tr>
                                             <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.eyeExamTitle') }}</th>
-                                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.rightEye') }}</th>
                                             <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.leftEye') }}</th>
+                                            <th class="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">{{ __('clinical.rightEye') }}</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">

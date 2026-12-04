@@ -24,6 +24,8 @@ final class ClinicalValidation
 
     public const MAX_FINDINGS_CHARS = 2000;
 
+    public const MAX_DRUGS_CHARS = 2000;
+
     public const MAX_ACUITY_CHARS = 32;
 
     public const MAX_REFRACTION_CHARS = 16;
@@ -51,6 +53,8 @@ final class ClinicalValidation
         'leftEyeAxis' => 'left_eye_axis',
         'rightEyeIntraocularPressure' => 'right_eye_intraocular_pressure',
         'leftEyeIntraocularPressure' => 'left_eye_intraocular_pressure',
+        'rightEyeDrugs' => 'right_eye_drugs',
+        'leftEyeDrugs' => 'left_eye_drugs',
     ];
 
     /**
@@ -110,6 +114,8 @@ final class ClinicalValidation
             'leftEyeAxis' => self::MAX_AXIS_CHARS,
             'rightEyeIntraocularPressure' => self::MAX_REFRACTION_CHARS,
             'leftEyeIntraocularPressure' => self::MAX_REFRACTION_CHARS,
+            'rightEyeDrugs' => self::MAX_DRUGS_CHARS,
+            'leftEyeDrugs' => self::MAX_DRUGS_CHARS,
         ];
 
         $values = ['visit_date' => $visitDate];
