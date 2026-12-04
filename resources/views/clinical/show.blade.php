@@ -334,33 +334,91 @@
 
     <script>
         (function () {
-            var groups = [
-                ['leftEye-sphere', 'leftEye-cylinder', 'leftEye-axis'],
-                ['rightEye-sphere', 'rightEye-cylinder', 'rightEye-axis']
+            var cells = [
+                { row: 0, col: 0, inputs: ['leftEye-acuity', 'rightEye-acuity'] },
+                { row: 1, col: 0, inputs: ['leftEye-iop', 'rightEye-iop'] },
+                { row: 2, col: 0, inputs: ['leftEye-sphere', 'leftEye-cylinder', 'leftEye-axis', 'rightEye-sphere', 'rightEye-cylinder', 'rightEye-axis'] },
+                { row: 3, col: 0, inputs: ['leftEye-findings', 'rightEye-findings'] },
+                { row: 4, col: 0, inputs: ['leftEye-drugs', 'rightEye-drugs'] },
             ];
 
-            groups.forEach(function (ids) {
-                ids.forEach(function (id, i) {
-                    var el = document.getElementById(id);
-                    if (!el) {
-                        return;
+            function focusCell(cellIdx, subIdx) {
+                var cell = cells[cellIdx];
+                var inputs = cell.inputs;
+                var s = Math.max(0, Math.min(subIdx, inputs.length - 1));
+                var el = document.getElementById(inputs[s]);
+                if (el) {
+                    el.focus();
+                }
+            }
+
+            function cellIndex(row) {
+                for (var i = 0; i < cells.length; i++) {
+                    if (cells[i].row === row) {
+                        return i;
                     }
-                    el.addEventListener('keydown', function (e) {
-                        if (e.key === 'ArrowRight') {
-                            e.preventDefault();
-                            var next = ids[i + 1];
-                            if (next) {
-                                document.getElementById(next).focus();
-                            }
-                        } else if (e.key === 'ArrowLeft') {
-                            e.preventDefault();
-                            var prev = ids[i - 1];
-                            if (prev) {
-                                document.getElementById(prev).focus();
-                            }
+                }
+                return -1;
+            }
+
+            function locate(el) {
+                for (var i = 0; i < cells.length; i++) {
+                    var idx = cells[i].inputs.indexOf(el.id);
+                    if (idx >= 0) {
+                        return { cell: i, sub: idx };
+                    }
+                }
+                return null;
+            }
+
+            document.addEventListener('keydown', function (e) {
+                var el = document.activeElement;
+                if (!el || !el.id) {
+                    return;
+                }
+                var cur = locate(el);
+                if (!cur) {
+                    return;
+                }
+
+                var row = cells[cur.cell].row;
+                var nSub = cells[cur.cell].inputs.length;
+
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    var nci = cellIndex(row + 1);
+                    if (nci >= 0) {
+                        var ni = Math.min(cur.sub, cells[nci].inputs.length - 1);
+                        focusCell(nci, ni);
+                    }
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    var pci = cellIndex(row - 1);
+                    if (pci >= 0) {
+                        var pi = Math.min(cur.sub, cells[pci].inputs.length - 1);
+                        focusCell(pci, pi);
+                    }
+                } else if (e.key === 'ArrowRight') {
+                    e.preventDefault();
+                    if (cur.sub < nSub - 1) {
+                        focusCell(cur.cell, cur.sub + 1);
+                    } else {
+                        var nci = cellIndex(row + 1);
+                        if (nci >= 0) {
+                            focusCell(nci, 0);
                         }
-                    });
-                });
+                    }
+                } else if (e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    if (cur.sub > 0) {
+                        focusCell(cur.cell, cur.sub - 1);
+                    } else {
+                        var pci = cellIndex(row - 1);
+                        if (pci >= 0) {
+                            focusCell(pci, cells[pci].inputs.length - 1);
+                        }
+                    }
+                }
             });
         })();
     </script>
