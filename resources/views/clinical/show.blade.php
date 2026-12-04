@@ -331,4 +331,37 @@
             @endif
         </div>
     </div>
+
+    <script>
+        (function () {
+            var groups = [
+                ['leftEye-sphere', 'leftEye-cylinder', 'leftEye-axis'],
+                ['rightEye-sphere', 'rightEye-cylinder', 'rightEye-axis']
+            ];
+
+            groups.forEach(function (ids) {
+                ids.forEach(function (id, i) {
+                    var el = document.getElementById(id);
+                    if (!el) {
+                        return;
+                    }
+                    el.addEventListener('keydown', function (e) {
+                        if (e.key === 'ArrowRight') {
+                            e.preventDefault();
+                            var next = ids[i + 1];
+                            if (next) {
+                                document.getElementById(next).focus();
+                            }
+                        } else if (e.key === 'ArrowLeft') {
+                            e.preventDefault();
+                            var prev = ids[i - 1];
+                            if (prev) {
+                                document.getElementById(prev).focus();
+                            }
+                        }
+                    });
+                });
+            });
+        })();
+    </script>
 @endsection
