@@ -8,11 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * A dated clinical visit: the author's note plus right/left eye examination.
- *
- * Visits are never deleted. The author may edit their own note until the end
- * of the clinic day it was written; after that the row is locked (see
- * App\Support\Clinical\VisitEditPolicy).
+ * A dated clinical visit (eye clinic). The author may edit their own note
+ * only on the day it was written; after that it is locked (see VisitEditPolicy).
  */
 class ClinicalVisit extends Model
 {
@@ -24,28 +21,74 @@ class ClinicalVisit extends Model
         'patient_id',
         'author_id',
         'visit_date',
+        // History
         'chief_complaint',
+        'hpn_yes',
+        'hpn_details',
+        'dm_yes',
+        'dm_details',
+        // Visual acuity unaided
+        'va_unaided_od',
+        'va_unaided_os',
+        // Refraction AR
+        'ar_od_sphere',
+        'ar_od_cylinder',
+        'ar_od_axis',
+        'ar_os_sphere',
+        'ar_os_cylinder',
+        'ar_os_axis',
+        // Refraction Lensometer
+        'lensometer_od_sphere',
+        'lensometer_od_cylinder',
+        'lensometer_od_axis',
+        'lensometer_os_sphere',
+        'lensometer_os_cylinder',
+        'lensometer_os_axis',
+        // Aided VA
+        'aided_va_od',
+        'aided_va_os',
+        // PD
+        'pd_mm',
+        // Eye pressure
+        'iop_od',
+        'iop_os',
+        // External and anterior exam
+        'ext_lids_od',
+        'ext_lids_os',
+        'ext_conjunctiva_od',
+        'ext_conjunctiva_os',
+        'ext_cornea_od',
+        'ext_cornea_os',
+        'ext_ac_od',
+        'ext_ac_os',
+        'ext_pupil_od',
+        'ext_pupil_os',
+        'ext_lens_od',
+        'ext_lens_os',
+        // Back of eye
+        'fundus_od',
+        'fundus_os',
+        // Assessment & Prescription
+        'assessment',
+        'add_od',
+        'add_os',
+        'rx_od_sphere',
+        'rx_od_cylinder',
+        'rx_od_axis',
+        'rx_os_sphere',
+        'rx_os_cylinder',
+        'rx_os_axis',
+        'rx_drugs',
+        // Clinical notes
         'notes',
-        'right_eye_visual_acuity',
-        'right_eye_sphere',
-        'right_eye_cylinder',
-        'right_eye_axis',
-        'right_eye_intraocular_pressure',
-        'right_eye_findings',
-        'right_eye_drugs',
-        'left_eye_visual_acuity',
-        'left_eye_sphere',
-        'left_eye_cylinder',
-        'left_eye_axis',
-        'left_eye_intraocular_pressure',
-        'left_eye_findings',
-        'left_eye_drugs',
     ];
 
     protected function casts(): array
     {
         return [
             'visit_date' => 'date',
+            'hpn_yes' => 'boolean',
+            'dm_yes' => 'boolean',
         ];
     }
 

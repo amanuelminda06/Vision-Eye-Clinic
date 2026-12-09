@@ -215,17 +215,24 @@ final class SaleQueries
                 'id' => $sale->doctor->id,
                 'fullName' => $sale->doctor->full_name,
             ],
-            'lines' => $sale->lines->map(fn (SaleLine $line): array => [
-                'id' => $line->id,
-                'serviceId' => $line->service_id,
-                'serviceNameSnapshot' => $line->service_name_snapshot,
-                'category' => $line->service?->category ?? '',
-                'receiptLabelEn' => $line->service?->receipt_label_en,
-                'receiptLabelAm' => $line->service?->receipt_label_am,
-                'qty' => (int) $line->qty,
-                'unitPrice' => Money::toDecimalString($line->unit_price),
-                'lineTotal' => Money::toDecimalString($line->line_total),
-            ])->all(),
+            'lines' => $sale->lines->map(function (SaleLine $line): array {
+                $paid = (string)$line->paid_amount;
+                $bal = bcsub((string)$line->line_total, $paid, 2);
+                if (bccomp($bal, '0', 2) < 0) $bal = '0.00';
+                return [
+                    'id' => $line->id,
+                    'serviceId' => $line->service_id,
+                    'serviceNameSnapshot' => $line->service_name_snapshot,
+                    'category' => $line->service?->category ?? '',
+                    'receiptLabelEn' => $line->service?->receipt_label_en,
+                    'receiptLabelAm' => $line->service?->receipt_label_am,
+                    'qty' => (int) $line->qty,
+                    'unitPrice' => Money::toDecimalString($line->unit_price),
+                    'lineTotal' => Money::toDecimalString($line->line_total),
+                    'paidAmount' => Money::toDecimalString($paid),
+                    'balance' => $bal,
+                ];
+            })->all(),
             'voidRequestedBy' => $sale->void_requested_by,
             'voidRequestedByName' => $sale->void_requested_by === null ? null : $names->get($sale->void_requested_by),
             'voidRequestReason' => $sale->void_request_reason,
@@ -436,5 +443,50 @@ final class SaleQueries
     private static function escapeLike(string $value): string
     {
         return str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $value);
+    }
+
+    public static function unpaidLines(): array
+    {
+        $lines = \App\Models\SaleLine::query()
+            ->whereHas('sale', fn($q) => $q->where('status', \App\Models\Sale::STATUS_CONFIRMED))
+            ->with(['sale.patient:id,full_name', 'sale:id,receipt_number,sale_date,patient_id'])
+            ->get();
+        $out = [];
+        foreach ($lines as $l) {
+            $bal = bcsub((string)$l->line_total, (string)$l->paid_amount, 2);
+            if (bccomp($bal, '0', 2) <= 0) continue;
+            $out[] = [
+                'saleId' => $l->sale_id,
+                'receiptNumber' => $l->sale->receipt_number ?? '',
+                'saleDate' => $l->sale->sale_date ?? null,
+                'patientName' => $l->sale->patient->full_name ?? 'Walk-in',
+                'description' => $l->service_name_snapshot,
+                'lineTotal' => Money::toDecimalString($l->line_total),
+                'paidAmount' => Money::toDecimalString($l->paid_amount),
+                'balance' => $bal,
+            ];
+        }
+        return $out;
+    }
+
+    public static function unpaidSummary(): array
+    {
+        $lines = \App\Models\SaleLine::query()
+            ->whereHas('sale', fn($q) => $q->where('status', \App\Models\Sale::STATUS_CONFIRMED))
+            ->get(['sale_id', 'paid_amount', 'line_total']);
+        $unpaidLines = $lines->filter(fn($l) => (float)$l->paid_amount < (float)$l->line_total);
+        $countLines = $unpaidLines->count();
+        $totalOwed = '0.00';
+        foreach ($unpaidLines as $l) {
+            $bal = bcsub((string)$l->line_total, (string)$l->paid_amount, 2);
+            $totalOwed = bcadd($totalOwed, $bal, 2);
+        }
+        $saleIds = $unpaidLines->pluck('sale_id')->unique();
+        $patientCount = \App\Models\Sale::query()->whereIn('id', $saleIds)->whereNotNull('patient_id')->distinct('patient_id')->count('patient_id');
+        return [
+            'unpaidLinesCount' => $countLines,
+            'patientsOwingCount' => $patientCount,
+            'totalOwed' => \App\Support\Money::toDecimalString($totalOwed),
+        ];
     }
 }

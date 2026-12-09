@@ -366,6 +366,7 @@ Route::middleware(['auth', 'password.changed', 'role:OWNER'])->group(function ()
 Route::middleware(['auth', 'password.changed', 'role:OWNER,RECEPTION'])->group(function () {
     // Export (before /sales/{id} so it wins).
     Route::get('/sales/export', SaleExportController::class)->name('sales.export');
+    Route::get('/sales/unpaid', [SaleController::class, 'unpaid'])->name('sales.unpaid');
 
     Route::get('/sales', [SaleController::class, 'index'])->name('sales.index');
     Route::get('/sales/new', [SaleController::class, 'create'])->name('sales.create');
@@ -374,5 +375,6 @@ Route::middleware(['auth', 'password.changed', 'role:OWNER,RECEPTION'])->group(f
     // Filing a void request is allowed for RECEPTION too (the OWNER reviews it).
     Route::post('/sales/{id}/void-request', [SaleVoidController::class, 'request'])->name('sales.void-request');
 
+    Route::post('/sales/{id}/lines/{lineId}/pay', [SaleController::class, 'payLine'])->name('sales.lines.pay');
     Route::get('/sales/{id}', [SaleController::class, 'show'])->name('sales.show');
 });

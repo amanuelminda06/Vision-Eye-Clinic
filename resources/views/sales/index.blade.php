@@ -38,6 +38,12 @@
                 <a href="{{ route('sales.create') }}" class="btn-primary">{{ __('sales.newSale') }}</a>
             </div>
         </div>
+        @isset($unpaidSummary)
+        <div class="card p-4 text-sm">
+            <div class="font-medium text-slate-700">Unpaid summary</div>
+            <div class="mt-1 text-slate-600">{{ $unpaidSummary['unpaidLinesCount'] }} line(s) with balance, {{ $unpaidSummary['patientsOwingCount'] }} patient(s) owe, total {{ format_money($unpaidSummary['totalOwed']) }} still to collect. <a href="{{ route('sales.unpaid') }}" class="text-brand-700 hover:underline">View unpaid lines</a></div>
+        </div>
+        @endisset
 
         {{-- The filter card, the export links and the aggregate total are OWNER-only:
              RECEPTION is scoped to their own sales of the current clinic day, so a

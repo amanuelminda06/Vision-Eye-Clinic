@@ -6,21 +6,12 @@ namespace App\Support\Sales;
 
 use App\Support\Money;
 
-/**
- * Sales line computation (pure — unit tested), ported 1:1 from
- * src/modules/sales/lines.ts.
- *
- * The client only sends `serviceId` + `qty`. Prices, names and totals are
- * ALWAYS taken from the database rows here, so a tampered client price is
- * impossible (it is never read), and the line keeps the price that was current
- * when the sale was made.
- */
 final class Lines
 {
     /**
      * @param  list<array{id: string, name: string, currentPrice: string, active: bool}>  $services
-     * @param  list<array{serviceId: string, qty: int}>  $requested
-     * @return array{ok: true, lines: list<array{serviceId: string, serviceNameSnapshot: string, qty: int, unitPrice: string, lineTotal: string}>, total: string}
+     * @param  list<array<string,mixed>>  $requested
+     * @return array{ok: true, lines: list<array{serviceId: string|null, serviceNameSnapshot: string, qty: int, unitPrice: string, lineTotal: string}>, total: string}
      *                                                                                                                                                            |array{ok: false, error: string, serviceNames: list<string>}
      */
     public static function computeSaleLines(array $services, array $requested): array
@@ -30,46 +21,59 @@ final class Lines
             $byId[$service['id']] = $service;
         }
 
-        $merged = self::mergeRequested($requested);
-
-        $missing = [];
-        $inactive = [];
         $lines = [];
+        $mergedServiceQty = []; // serviceId => qty
 
-        foreach ($merged as $requestedLine) {
-            $service = $byId[$requestedLine['serviceId']] ?? null;
+        foreach ($requested as $requestedLine) {
+            if (!empty($requestedLine['isCustom'])) {
+                $desc = trim((string)($requestedLine['description'] ?? ''));
+                $price = (string)($requestedLine['unitPrice'] ?? '0.00');
+                $qty = (int)($requestedLine['qty'] ?? 1);
+                if ($desc === '') return ['ok' => false, 'error' => 'serviceMissing', 'serviceNames' => []];
+                if ($qty < 1 || $qty > Constants::MAX_QTY) return ['ok' => false, 'error' => 'quantityTooHigh', 'serviceNames' => [$desc]];
+                $lines[] = [
+                    'serviceId' => null,
+                    'serviceNameSnapshot' => $desc,
+                    'qty' => $qty,
+                    'unitPrice' => $price,
+                    'lineTotal' => Money::toDecimalString(Money::multiplyMoney($price, $qty)),
+                ];
+                continue;
+            }
 
+            $serviceId = (string)($requestedLine['serviceId'] ?? '');
+            $qty = (int)($requestedLine['qty'] ?? 0);
+            if (!isset($mergedServiceQty[$serviceId])) {
+                $mergedServiceQty[$serviceId] = 0;
+            }
+            $mergedServiceQty[$serviceId] += $qty;
+        }
+
+        // Process merged service lines in order of first appearance
+        $seen = [];
+        foreach ($requested as $requestedLine) {
+            if (!empty($requestedLine['isCustom'])) continue;
+            $sid = (string)($requestedLine['serviceId'] ?? '');
+            if (isset($seen[$sid])) continue;
+            $seen[$sid] = true;
+            $qty = $mergedServiceQty[$sid] ?? 0;
+            $service = $byId[$sid] ?? null;
             if ($service === null) {
-                $missing[] = $requestedLine['serviceId'];
-
-                continue;
+                return ['ok' => false, 'error' => 'serviceMissing', 'serviceNames' => [$sid]];
             }
-
             if (! $service['active']) {
-                $inactive[] = $service['name'];
-
-                continue;
+                return ['ok' => false, 'error' => 'serviceInactive', 'serviceNames' => [$service['name']]];
             }
-
-            if ($requestedLine['qty'] < 1 || $requestedLine['qty'] > Constants::MAX_QTY) {
+            if ($qty < 1 || $qty > Constants::MAX_QTY) {
                 return ['ok' => false, 'error' => 'quantityTooHigh', 'serviceNames' => [$service['name']]];
             }
-
             $lines[] = [
                 'serviceId' => $service['id'],
                 'serviceNameSnapshot' => $service['name'],
-                'qty' => $requestedLine['qty'],
-                'unitPrice' => Money::toDecimalString(Money::multiplyMoney($service['currentPrice'], 1)),
-                'lineTotal' => Money::toDecimalString(Money::multiplyMoney($service['currentPrice'], $requestedLine['qty'])),
+                'qty' => $qty,
+                'unitPrice' => Money::toDecimalString($service['currentPrice']),
+                'lineTotal' => Money::toDecimalString(Money::multiplyMoney($service['currentPrice'], $qty)),
             ];
-        }
-
-        if ($inactive !== []) {
-            return ['ok' => false, 'error' => 'serviceInactive', 'serviceNames' => $inactive];
-        }
-
-        if ($missing !== []) {
-            return ['ok' => false, 'error' => 'serviceMissing', 'serviceNames' => $missing];
         }
 
         if ($lines === []) {
@@ -82,34 +86,5 @@ final class Lines
         ));
 
         return ['ok' => true, 'lines' => $lines, 'total' => Money::toDecimalString($total)];
-    }
-
-    /**
-     * Merges duplicate service rows (same service added twice → summed qty),
-     * preserving first-seen order (legacy Map insertion order).
-     *
-     * @param  list<array{serviceId: string, qty: int}>  $requested
-     * @return list<array{serviceId: string, qty: int}>
-     */
-    private static function mergeRequested(array $requested): array
-    {
-        $merged = [];
-        $order = [];
-
-        foreach ($requested as $line) {
-            $serviceId = $line['serviceId'];
-            if (! array_key_exists($serviceId, $merged)) {
-                $merged[$serviceId] = 0;
-                $order[] = $serviceId;
-            }
-            $merged[$serviceId] += $line['qty'];
-        }
-
-        $result = [];
-        foreach ($order as $serviceId) {
-            $result[] = ['serviceId' => $serviceId, 'qty' => $merged[$serviceId]];
-        }
-
-        return $result;
     }
 }

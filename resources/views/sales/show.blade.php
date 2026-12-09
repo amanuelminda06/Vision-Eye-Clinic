@@ -85,7 +85,9 @@
                     <tr class="border-b border-slate-200 text-xs uppercase text-slate-500">
                         <th class="py-1 pr-2 text-left font-medium">{{ __('sales.service') }}</th>
                         <th class="px-2 py-1 text-right font-medium">{{ __('sales.qty') }}</th>
-                        <th class="py-1 pl-2 text-right font-medium">{{ __('sales.lineTotal') }}</th>
+                        <th class="py-1 pl-2 text-right font-medium">Total</th>
+                        <th class="py-1 pl-2 text-right font-medium">Paid</th>
+                        <th class="py-1 pl-2 text-right font-medium">Balance</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -93,13 +95,15 @@
                         <tr class="border-b border-slate-100 last:border-0">
                             <td class="py-1 pr-2">
                                 {{ Display::receiptLabelIn($locale, [
-                                    'receiptLabelEn' => $line['receiptLabelEn'],
-                                    'receiptLabelAm' => $line['receiptLabelAm'],
+                                    'receiptLabelEn' => $line['receiptLabelEn'] ?? null,
+                                    'receiptLabelAm' => $line['receiptLabelAm'] ?? null,
                                     'fallback' => $line['serviceNameSnapshot'],
                                 ]) }}
                             </td>
                             <td class="px-2 py-1 text-right">{{ $line['qty'] }}</td>
                             <td class="py-1 pl-2 text-right tabular-nums">{{ format_money($line['lineTotal'], $currency) }}</td>
+                            <td class="py-1 pl-2 text-right tabular-nums">{{ format_money($line['paidAmount'], $currency) }}</td>
+                            <td class="py-1 pl-2 text-right tabular-nums">{{ format_money($line['balance'], $currency) }}</td>
                         </tr>
                     @endforeach
                 </tbody>
@@ -117,7 +121,27 @@
             <p class="mt-4 text-center text-xs text-slate-500">{{ __('sales.receiptFooter') }}</p>
         </div>
 
-        {{-- Pending void request notice --}}
+        {{-- Record payments per line --}}
+        @if ($sale['status'] === 'CONFIRMED')
+            <section class="no-print card p-5 space-y-3">
+                <h3 class="text-sm font-semibold text-slate-800">Record payment (per line)</h3>
+                @foreach ($sale['lines'] as $line)
+                    @if (bccomp($line['balance'], '0', 2) > 0)
+                        <form method="POST" action="{{ route('sales.lines.pay', [$sale['id'], $line['id']]) }}" class="flex flex-wrap items-center gap-2 text-sm border-b border-slate-100 pb-2">
+                            @csrf
+                            <div class="flex-1 min-w-[200px]">{{ $line['serviceNameSnapshot'] }} <span class="text-slate-500">(bal {{ format_money($line['balance'], $currency) }})</span></div>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="input-field w-32" placeholder="Amount" required>
+                            <button type="submit" class="btn-secondary">Pay</button>
+                        </form>
+                    @endif
+                @endforeach
+                @if (collect($sale['lines'])->every(fn($l) => bccomp($l['balance'],'0',2) <= 0))
+                    <p class="text-sm text-slate-500">All lines are fully paid.</p>
+                @endif
+            </section>
+        @endif
+
+                {{-- Pending void request notice --}}
         @if ($sale['voidRequestedBy'])
             <div class="no-print rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
                 <p class="font-medium">{{ __('sales.voidRequestPending') }}</p>

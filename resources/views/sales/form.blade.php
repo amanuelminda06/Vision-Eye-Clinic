@@ -78,6 +78,12 @@
                                placeholder="{{ __('sales.serviceSearchPlaceholder') }}">
                         <ul id="service-results" class="absolute z-10 mt-1 hidden w-full rounded-lg border border-slate-200 bg-white shadow-lg"></ul>
                     </div>
+                    <div class="mt-3 rounded-lg border border-slate-200 p-3 space-y-2">
+                        <div class="text-xs font-semibold text-slate-600">Custom line item</div>
+                        <input class="input-field" id="custom-desc" type="text" placeholder="Description (or pick a service above to prefill)" maxlength="255">
+                        <input class="input-field" id="custom-price" type="number" step="0.01" min="0" placeholder="Price (this sale only)">
+                        <button type="button" id="add-custom" class="btn-secondary text-sm">Add custom line</button>
+                    </div>
 
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm">
@@ -176,7 +182,7 @@
             els.linesEmpty.classList.remove('hidden');
         } else {
             els.linesEmpty.classList.add('hidden');
-            lines.forEach(function (line) {
+            lines.forEach(function (line, idx) {
                 var tr = document.createElement('tr');
                 tr.className = 'border-b border-slate-100 last:border-0';
                 tr.innerHTML =
@@ -185,13 +191,13 @@
                     '<td class="py-2 pr-3"><input class="input-field w-20" type="number" min="1" max="' + maxQty + '" value="' + line.qty + '"></td>' +
                     '<td class="py-2 pr-3 font-medium text-slate-900">' + money(line.unitPrice * line.qty) + '</td>' +
                     '<td class="py-2 text-right"><button type="button" class="text-sm text-red-600 hover:underline">{{ __('common.delete') }}</button></td>';
-                tr.querySelector('td').textContent = line.name;
+                tr.querySelector('td').textContent = line.isCustom ? (line.description || '(custom)') : (line.name || '');
                 tr.querySelector('input').addEventListener('change', function (e) {
                     line.qty = Math.max(1, Math.min(maxQty, Number(e.target.value) || 1));
                     renderLines();
                 });
                 tr.querySelector('button').addEventListener('click', function () {
-                    lines = lines.filter(function (l) { return l.serviceId !== line.serviceId; });
+                    lines.splice(idx, 1);
                     renderLines();
                 });
                 els.linesBody.appendChild(tr);
@@ -199,20 +205,19 @@
         }
         var total = lines.reduce(function (sum, l) { return sum + Number(l.unitPrice) * l.qty; }, 0);
         els.total.textContent = money(total);
-        els.lines.value = JSON.stringify(lines.map(function (l) { return { serviceId: l.serviceId, qty: l.qty }; }));
+        els.lines.value = JSON.stringify(lines.map(function (l) {
+            if (l.isCustom) return { isCustom: true, description: l.description, unitPrice: String(l.unitPrice), qty: l.qty };
+            return { serviceId: l.serviceId, qty: l.qty };
+        }));
         els.submit.disabled = lines.length === 0;
     }
 
     function addService(service) {
-        var existing = lines.find(function (l) { return l.serviceId === service.id; });
-        if (existing) {
-            existing.qty = Math.min(maxQty, existing.qty + 1);
-        } else {
-            lines.push({ serviceId: service.id, name: serviceName(service), unitPrice: service.currentPrice, qty: 1 });
-        }
+        // Prefill custom panel instead of auto-adding
+        document.getElementById('custom-desc').value = serviceName(service);
+        document.getElementById('custom-price').value = service.currentPrice;
         els.serviceQuery.value = '';
         els.serviceResults.classList.add('hidden');
-        renderLines();
     }
 
     els.serviceQuery.addEventListener('input', function () {
@@ -309,6 +314,15 @@
 
     els.doctorSelect.addEventListener('change', function () { els.doctorId.value = els.doctorSelect.value; });
 
+    document.getElementById('add-custom').addEventListener('click', function() {
+        var desc = (document.getElementById('custom-desc').value || '').trim();
+        var price = parseFloat(document.getElementById('custom-price').value || '0');
+        if (!desc || isNaN(price) || price < 0) { alert('Enter description and a valid price.'); return; }
+        lines.push({ isCustom: true, description: desc, unitPrice: price.toFixed(2), qty: 1 });
+        document.getElementById('custom-desc').value = '';
+        document.getElementById('custom-price').value = '';
+        renderLines();
+    });
     renderLines();
 })();
 </script>

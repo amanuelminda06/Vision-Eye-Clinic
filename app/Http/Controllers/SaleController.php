@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Patient;
 use App\Models\Sale;
+use App\Models\SaleLine;
 use App\Models\Service;
 use App\Models\Staff;
 use App\Support\Audit;
@@ -50,6 +51,7 @@ class SaleController extends Controller
         $filters = SaleQueries::scopeToActor($this->readFilters($request), $actor, $todayKey);
         $result = SaleQueries::listSales($filters, $tz);
 
+        $unpaidSummary = \App\Support\Sales\SaleQueries::unpaidSummary();
         return response()->view('sales.index', [
             'rows' => $result['rows'],
             'total' => $result['total'],
@@ -58,6 +60,16 @@ class SaleController extends Controller
             'sumTotal' => $result['sumTotal'],
             'filters' => $filters,
             'canViewRevenue' => Roles::canViewRevenue($actor->role),
+            'unpaidSummary' => $unpaidSummary,
+        ]);
+    }
+
+    /** GET /sales/unpaid — list unpaid lines. */
+    public function unpaid(Request $request): Response
+    {
+        $lines = \App\Support\Sales\SaleQueries::unpaidLines();
+        return response()->view('sales.unpaid', [
+            'lines' => $lines,
         ]);
     }
 
@@ -120,8 +132,8 @@ class SaleController extends Controller
             $doctorId = $doctor->id;
         }
 
-        $serviceIds = array_values(array_unique(array_map(fn (array $l): string => $l['serviceId'], $values['lines'])));
-        $services = Service::query()->whereIn('id', $serviceIds)->get();
+        $serviceIds = array_values(array_unique(array_filter(array_map(fn (array $l): ?string => $l['serviceId'] ?? null, $values['lines']))));
+        $services = $serviceIds === [] ? collect() : Service::query()->whereIn('id', $serviceIds)->get();
 
         $snapshots = $services->map(fn (Service $service): array => [
             'id' => $service->id,
@@ -211,6 +223,43 @@ class SaleController extends Controller
             'currency' => Settings::currency(),
             'timezone' => Settings::timezone(),
         ]);
+    }
+
+    public function payLine(Request $request, string $id, string $lineId): RedirectResponse
+    {
+        $actor = $request->user();
+        $sale = Sale::with('lines')->find($id);
+        if ($sale === null) abort(404);
+        if ($sale->status !== Sale::STATUS_CONFIRMED) {
+            return back()->with('actionError', 'voidOnlyConfirmed');
+        }
+        $line = $sale->lines->firstWhere('id', $lineId);
+        if ($line === null) abort(404);
+
+        $amountRaw = (string)$request->input('amount', '');
+        if (!is_numeric($amountRaw) || (float)$amountRaw <= 0) {
+            return back()->withErrors(['amount' => 'required'])->withInput();
+        }
+        $amount = number_format((float)$amountRaw, 2, '.', '');
+        $balance = bcsub((string)$line->line_total, (string)$line->paid_amount, 2);
+        if (bccomp($amount, $balance, 2) > 0) {
+            return back()->with('actionError', 'overpayNotAllowed');
+        }
+
+        $before = ['paidAmount' => (string)$line->paid_amount, 'balance' => $balance];
+        $line->paid_amount = bcadd((string)$line->paid_amount, $amount, 2);
+        $line->save();
+
+        $newBalance = bcsub((string)$line->line_total, (string)$line->paid_amount, 2);
+        Audit::write('SaleLine', $line->id, 'SALE_LINE_PAYMENT', $before, [
+            'saleId' => $sale->id,
+            'lineDescription' => $line->service_name_snapshot,
+            'amountPaidNow' => $amount,
+            'paidAmountTotal' => (string)$line->paid_amount,
+            'balance' => $newBalance,
+        ], ['id' => $actor->id, 'name' => $actor->name]);
+
+        return back();
     }
 
     /**

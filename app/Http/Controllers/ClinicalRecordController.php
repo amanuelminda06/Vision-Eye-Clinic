@@ -16,31 +16,18 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Clinical data management: medical history/allergies and dated visits with
- * right/left eye examination fields.
- *
- * Access is enforced by the `clinical` middleware (OWNER + doctors); RECEPTION
- * never reaches these routes. Every page open, profile create/edit and visit
- * create/edit writes an audit row with a distinct action, so reads are not lost
- * to the generic VIEW dedupe.
- */
 class ClinicalRecordController extends Controller
 {
-    /** GET /clinical — patients a doctor can open. */
     public function index(Request $request): Response
     {
         $q = mb_substr(trim((string) $request->query('q', '')), 0, 100);
-
         $this->logView('list', 'CLINICAL_PATIENT_LIST_VIEW', $request);
-
         return response()->view('clinical.index', [
             'rows' => ClinicalQueries::listPatients($q),
             'q' => $q,
         ]);
     }
 
-    /** GET /patients/{id}/clinical — the clinical record. */
     public function show(Request $request, string $id): Response
     {
         $patient = ClinicalQueries::findPatient($id);
@@ -60,7 +47,6 @@ class ClinicalRecordController extends Controller
                 ClinicTime::clinicDateKey($visit->created_at, $timezone),
                 $today,
             );
-
             $visit->setAttribute('can_edit', $reason === null);
             $visit->setAttribute('lock_reason', $reason);
         }
@@ -83,7 +69,6 @@ class ClinicalRecordController extends Controller
         ]);
     }
 
-    /** POST /patients/{id}/clinical/profile — create/update history + allergies. */
     public function saveProfile(Request $request, string $id): RedirectResponse
     {
         $patient = ClinicalQueries::findPatient($id);
@@ -131,7 +116,6 @@ class ClinicalRecordController extends Controller
         return $this->backToRecord($id);
     }
 
-    /** POST /patients/{id}/clinical/visits — record a dated visit. */
     public function storeVisit(Request $request, string $id): RedirectResponse
     {
         $patient = ClinicalQueries::findPatient($id);
@@ -163,7 +147,6 @@ class ClinicalRecordController extends Controller
         return $this->backToRecord($id);
     }
 
-    /** POST /patients/{id}/clinical/visits/{visitId} — same-day author edit. */
     public function updateVisit(Request $request, string $id, string $visitId): RedirectResponse
     {
         $patient = ClinicalQueries::findPatient($id);
@@ -171,7 +154,6 @@ class ClinicalRecordController extends Controller
 
         $visit = ClinicalQueries::findVisit($visitId);
         abort_if($visit === null, 404);
-
         if ($visit->patient_id !== $patient->id) {
             abort(403, 'This action is not allowed for your role.');
         }
@@ -184,19 +166,16 @@ class ClinicalRecordController extends Controller
             ClinicTime::clinicDateKey($visit->created_at, $timezone),
             $today,
         );
-
         if ($reason !== null) {
             abort(403, 'This clinical note is locked.');
         }
 
         $validated = ClinicalValidation::visit($this->visitInput($request), $today);
-
         if ($validated['fields'] !== []) {
             return $this->backToRecord($id)->withErrors($validated['fields'])->withInput();
         }
 
         $before = $this->visitSnapshot($visit);
-
         $visit->fill($validated['values'])->save();
 
         Audit::write(
@@ -211,31 +190,28 @@ class ClinicalRecordController extends Controller
         return $this->backToRecord($id);
     }
 
-    /**
-     * @return array<string, string>
-     */
     private function visitInput(Request $request): array
     {
         $keys = [
-            'visitDate', 'chiefComplaint', 'notes',
-            'rightEyeVisualAcuity', 'rightEyeSphere', 'rightEyeCylinder',
-            'rightEyeAxis',             'rightEyeIntraocularPressure', 'rightEyeFindings',
-            'leftEyeVisualAcuity', 'leftEyeSphere', 'leftEyeCylinder',
-            'leftEyeAxis', 'leftEyeIntraocularPressure', 'leftEyeFindings',
-            'rightEyeDrugs', 'leftEyeDrugs',
+            'visitDate','chiefComplaint','hpnYes','hpnDetails','dmYes','dmDetails',
+            'vaUnaidedOd','vaUnaidedOs',
+            'arOdSphere','arOdCylinder','arOdAxis','arOsSphere','arOsCylinder','arOsAxis',
+            'lensometerOdSphere','lensometerOdCylinder','lensometerOdAxis','lensometerOsSphere','lensometerOsCylinder','lensometerOsAxis',
+            'aidedVaOd','aidedVaOs','pdMm',
+            'iopOd','iopOs',
+            'extLidsOd','extLidsOs','extConjunctivaOd','extConjunctivaOs','extCorneaOd','extCorneaOs','extAcOd','extAcOs','extPupilOd','extPupilOs','extLensOd','extLensOs',
+            'fundusOd','fundusOs',
+            'assessment','addOd','addOs',
+            'rxOdSphere','rxOdCylinder','rxOdAxis','rxOsSphere','rxOsCylinder','rxOsAxis',
+            'rxDrugs','notes',
         ];
-
         $input = [];
         foreach ($keys as $key) {
             $input[$key] = (string) $request->input($key, '');
         }
-
         return $input;
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     private function profileSnapshot(PatientClinicalProfile $profile): array
     {
         return [
@@ -245,9 +221,6 @@ class ClinicalRecordController extends Controller
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     private function visitSnapshot(ClinicalVisit $visit): array
     {
         return [
@@ -255,25 +228,57 @@ class ClinicalRecordController extends Controller
             'authorId' => $visit->author_id,
             'visitDate' => $visit->visit_date?->format('Y-m-d'),
             'chiefComplaint' => $visit->chief_complaint,
+            'hpnYes' => $visit->hpn_yes,
+            'hpnDetails' => $visit->hpn_details,
+            'dmYes' => $visit->dm_yes,
+            'dmDetails' => $visit->dm_details,
+            'vaUnaidedOd' => $visit->va_unaided_od,
+            'vaUnaidedOs' => $visit->va_unaided_os,
+            'arOdSphere' => $visit->ar_od_sphere,
+            'arOdCylinder' => $visit->ar_od_cylinder,
+            'arOdAxis' => $visit->ar_od_axis,
+            'arOsSphere' => $visit->ar_os_sphere,
+            'arOsCylinder' => $visit->ar_os_cylinder,
+            'arOsAxis' => $visit->ar_os_axis,
+            'lensometerOdSphere' => $visit->lensometer_od_sphere,
+            'lensometerOdCylinder' => $visit->lensometer_od_cylinder,
+            'lensometerOdAxis' => $visit->lensometer_od_axis,
+            'lensometerOsSphere' => $visit->lensometer_os_sphere,
+            'lensometerOsCylinder' => $visit->lensometer_os_cylinder,
+            'lensometerOsAxis' => $visit->lensometer_os_axis,
+            'aidedVaOd' => $visit->aided_va_od,
+            'aidedVaOs' => $visit->aided_va_os,
+            'pdMm' => $visit->pd_mm,
+            'iopOd' => $visit->iop_od,
+            'iopOs' => $visit->iop_os,
+            'extLidsOd' => $visit->ext_lids_od,
+            'extLidsOs' => $visit->ext_lids_os,
+            'extConjunctivaOd' => $visit->ext_conjunctiva_od,
+            'extConjunctivaOs' => $visit->ext_conjunctiva_os,
+            'extCorneaOd' => $visit->ext_cornea_od,
+            'extCorneaOs' => $visit->ext_cornea_os,
+            'extAcOd' => $visit->ext_ac_od,
+            'extAcOs' => $visit->ext_ac_os,
+            'extPupilOd' => $visit->ext_pupil_od,
+            'extPupilOs' => $visit->ext_pupil_os,
+            'extLensOd' => $visit->ext_lens_od,
+            'extLensOs' => $visit->ext_lens_os,
+            'fundusOd' => $visit->fundus_od,
+            'fundusOs' => $visit->fundus_os,
+            'assessment' => $visit->assessment,
+            'addOd' => $visit->add_od,
+            'addOs' => $visit->add_os,
+            'rxOdSphere' => $visit->rx_od_sphere,
+            'rxOdCylinder' => $visit->rx_od_cylinder,
+            'rxOdAxis' => $visit->rx_od_axis,
+            'rxOsSphere' => $visit->rx_os_sphere,
+            'rxOsCylinder' => $visit->rx_os_cylinder,
+            'rxOsAxis' => $visit->rx_os_axis,
+            'rxDrugs' => $visit->rx_drugs,
             'notes' => $visit->notes,
-            'rightEyeVisualAcuity' => $visit->right_eye_visual_acuity,
-            'rightEyeSphere' => $visit->right_eye_sphere,
-            'rightEyeCylinder' => $visit->right_eye_cylinder,
-            'rightEyeAxis' => $visit->right_eye_axis,
-            'rightEyeIntraocularPressure' => $visit->right_eye_intraocular_pressure,
-            'rightEyeFindings' => $visit->right_eye_findings,
-            'rightEyeDrugs' => $visit->right_eye_drugs,
-            'leftEyeVisualAcuity' => $visit->left_eye_visual_acuity,
-            'leftEyeSphere' => $visit->left_eye_sphere,
-            'leftEyeCylinder' => $visit->left_eye_cylinder,
-            'leftEyeAxis' => $visit->left_eye_axis,
-            'leftEyeIntraocularPressure' => $visit->left_eye_intraocular_pressure,
-            'leftEyeFindings' => $visit->left_eye_findings,
-            'leftEyeDrugs' => $visit->left_eye_drugs,
         ];
     }
 
-    /** @return array{id: string, name: string} */
     private function actor(Request $request): array
     {
         return ['id' => (string) $request->user()->id, 'name' => (string) $request->user()->name];

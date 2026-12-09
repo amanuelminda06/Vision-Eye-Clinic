@@ -7,8 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * One line of a sale with a full snapshot of the service name and price at
- * sale time — later renames/price changes never touch history.
+ * One line of a sale with a snapshot of the description/name and price at sale time.
+ * Custom lines have service_id null.
  */
 class SaleLine extends Model
 {
@@ -16,7 +16,6 @@ class SaleLine extends Model
 
     protected $table = 'sale_lines';
 
-    /** The Prisma model has no createdAt/updatedAt on sale lines. */
     public $timestamps = false;
 
     protected $fillable = [
@@ -26,6 +25,7 @@ class SaleLine extends Model
         'qty',
         'unit_price',
         'line_total',
+        'paid_amount',
     ];
 
     protected function casts(): array
@@ -34,6 +34,7 @@ class SaleLine extends Model
             'qty' => 'integer',
             'unit_price' => 'decimal:2',
             'line_total' => 'decimal:2',
+            'paid_amount' => 'decimal:2',
         ];
     }
 

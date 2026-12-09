@@ -5,19 +5,13 @@ declare(strict_types=1);
 namespace App\Support\Sales;
 
 /**
- * Sale + void-reason validation, ported from src/modules/sales/schemas.ts.
- *
- * Field errors are `['field' => '<i18n key>']`; the view renders
- * `validation.<key>`. Zod's `z.number().int()` on the client sends numbers, but
- * the HTML form posts the lines as a JSON string, so qty arrives as whatever
- * JSON contains — the same coercion rules are applied here.
+ * Sale + void-reason validation.
  */
 final class SaleValidation
 {
+    public const MAX_CUSTOM_DESC = 255;
+
     /**
-     * Validate the sale form. `lines` is the parsed JSON value (callers parse
-     * the string and pass `[]` on failure, mirroring legacy).
-     *
      * @param  array<string, mixed>  $values
      * @return array{values: array<string, mixed>|null, fields: array<string, string>}
      */
@@ -48,21 +42,43 @@ final class SaleValidation
                 continue;
             }
 
-            $serviceId = self::str($line['serviceId'] ?? '');
-            $serviceIdOk = mb_strlen($serviceId) >= 1 && mb_strlen($serviceId) <= 64;
-
+            $isCustom = !empty($line['isCustom']) || (empty($line['serviceId']) && isset($line['description']));
             $qtyRaw = $line['qty'] ?? null;
             $qtyInt = self::toInt($qtyRaw);
 
-            if (! $serviceIdOk) {
-                $fields['lines'] = 'required';
-            } elseif ($qtyInt === null) {
+            if ($qtyInt === null) {
                 $fields['lines'] = 'invalidQuantity';
-            } elseif ($qtyInt < 1) {
+                continue;
+            }
+            if ($qtyInt < 1) {
                 $fields['lines'] = 'minQuantity';
-            } elseif ($qtyInt > Constants::MAX_QTY) {
+                continue;
+            }
+            if ($qtyInt > Constants::MAX_QTY) {
                 $fields['lines'] = 'tooMany';
+                continue;
+            }
+
+            if ($isCustom) {
+                $desc = trim(self::str($line['description'] ?? ''));
+                $priceRaw = $line['unitPrice'] ?? $line['price'] ?? null;
+                if ($desc === '' || mb_strlen($desc) > self::MAX_CUSTOM_DESC) {
+                    $fields['lines'] = 'required';
+                    continue;
+                }
+                $price = self::toDecimal($priceRaw);
+                if ($price === null || (float)$price < 0) {
+                    $fields['lines'] = 'invalidQuantity';
+                    continue;
+                }
+                $lines[] = ['isCustom' => true, 'description' => $desc, 'unitPrice' => $price, 'qty' => $qtyInt];
             } else {
+                $serviceId = self::str($line['serviceId'] ?? '');
+                $serviceIdOk = mb_strlen($serviceId) >= 1 && mb_strlen($serviceId) <= 64;
+                if (! $serviceIdOk) {
+                    $fields['lines'] = 'required';
+                    continue;
+                }
                 $lines[] = ['serviceId' => $serviceId, 'qty' => $qtyInt];
             }
         }
@@ -91,12 +107,6 @@ final class SaleValidation
         ];
     }
 
-    /**
-     * `voidReasonSchema`: trim, min 3 (`required`), max 300 (`tooLong`).
-     *
-     * @param  array<string, mixed>  $values
-     * @return array{value: string|null, fields: array<string, string>}
-     */
     public static function voidReason(array $values): array
     {
         $reason = trim(self::str($values['reason'] ?? ''));
@@ -112,12 +122,6 @@ final class SaleValidation
         return ['value' => $reason, 'fields' => []];
     }
 
-    /**
-     * Parses the `lines` form field (a JSON string). Parse failure and
-     * non-arrays both become `[]` → the schema then reports `noLines`.
-     *
-     * @return list<array<string, mixed>>
-     */
     public static function parseLines(mixed $raw): array
     {
         if (! is_string($raw)) {
@@ -126,35 +130,44 @@ final class SaleValidation
 
         $decoded = json_decode($raw, true);
 
-        // Legacy: `Array.isArray(parsed) ? parsed : null` — a JSON object is not
-        // a list and must become [].
-        return is_array($decoded) && array_is_list($decoded) ? $decoded : [];
+        if (!is_array($decoded)) {
+            return [];
+        }
+        // Must be a list (indexed array)
+        if (array_values($decoded) !== $decoded && $decoded !== []) {
+            // Check if associative
+            if (array_keys($decoded) !== range(0, count($decoded) - 1)) {
+                return [];
+            }
+        }
+        return $decoded;
     }
 
-    /** int coercion mirroring `Number.isInteger` (JSON numbers only). */
+    private static function str(mixed $value): string
+    {
+        return is_string($value) ? $value : (string) $value;
+    }
+
     private static function toInt(mixed $value): ?int
     {
         if (is_int($value)) {
             return $value;
         }
-
-        if (is_float($value) && is_finite($value) && floor($value) === $value) {
+        if (is_float($value) && floor($value) === $value) {
             return (int) $value;
         }
+        if (! is_string($value) || preg_match('/^\d+$/', $value) !== 1) {
+            return null;
+        }
 
-        return null;
+        return (int) $value;
     }
 
-    private static function str(mixed $value): string
+    private static function toDecimal(mixed $value): ?string
     {
-        if (is_string($value)) {
-            return $value;
-        }
-
-        if (is_int($value) || is_float($value)) {
-            return (string) $value;
-        }
-
-        return '';
+        if (is_int($value)) return number_format($value, 2, '.', '');
+        if (is_float($value)) return number_format($value, 2, '.', '');
+        if (is_string($value) && is_numeric($value)) return number_format((float)$value, 2, '.', '');
+        return null;
     }
 }

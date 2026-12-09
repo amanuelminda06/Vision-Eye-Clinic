@@ -95,18 +95,14 @@ class ClinicalRecordTest extends TestCase
                 'visitDate' => $this->today(),
                 'chiefComplaint' => 'Blurred distance vision',
                 'notes' => 'Refraction updated',
-                'rightEyeVisualAcuity' => '6/12',
-                'rightEyeSphere' => '-1.25',
-                'rightEyeCylinder' => '-0.50',
-                'rightEyeAxis' => '180',
-                'rightEyeIntraocularPressure' => '16',
-                'rightEyeFindings' => 'Clear cornea',
-                'leftEyeVisualAcuity' => '6/9',
-                'leftEyeSphere' => '-0.75',
-                'leftEyeCylinder' => '-0.25',
-                'leftEyeAxis' => '175',
-                'leftEyeIntraocularPressure' => '15',
-                'leftEyeFindings' => 'Mild dry eye',
+                'vaUnaidedOd' => '6/12',
+                'vaUnaidedOs' => '6/9',
+                'arOdSphere' => '-1.25',
+                'arOdCylinder' => '-0.50',
+                'arOdAxis' => '180',
+                'iopOd' => '16',
+                'iopOs' => '15',
+                'assessment' => 'Clear cornea (OD); Mild dry eye (OS)',
             ])
             ->assertRedirect("/patients/{$patient->id}/clinical");
 
@@ -115,16 +111,16 @@ class ClinicalRecordTest extends TestCase
         $this->assertSame($owner->id, $visit->author_id);
         $this->assertSame($this->today(), $visit->visit_date->format('Y-m-d'));
         $this->assertSame('Blurred distance vision', $visit->chief_complaint);
-        $this->assertSame('6/12', $visit->right_eye_visual_acuity);
-        $this->assertSame('-1.25', $visit->right_eye_sphere);
-        $this->assertSame('16', $visit->right_eye_intraocular_pressure);
-        $this->assertSame('Clear cornea', $visit->right_eye_findings);
-        $this->assertSame('6/9', $visit->left_eye_visual_acuity);
-        $this->assertSame('Mild dry eye', $visit->left_eye_findings);
+        $this->assertSame('6/12', $visit->va_unaided_od);
+        $this->assertSame('6/9', $visit->va_unaided_os);
+        $this->assertSame('-1.25', $visit->ar_od_sphere);
+        $this->assertSame('16', $visit->iop_od);
+        $this->assertSame('15', $visit->iop_os);
+        $this->assertSame('Clear cornea (OD); Mild dry eye (OS)', $visit->assessment);
 
         $log = AuditLog::where('action', 'CLINICAL_VISIT_CREATED')->sole();
         $this->assertSame($visit->id, $log->entity_id);
-        $this->assertSame('6/12', $log->new_json['rightEyeVisualAcuity']);
+        $this->assertSame('6/12', $log->new_json['vaUnaidedOd'] ?? null);
     }
 
     public function test_the_author_can_edit_their_note_on_the_same_day(): void
@@ -142,12 +138,12 @@ class ClinicalRecordTest extends TestCase
         $this->actingAs($owner)->post("/patients/{$patient->id}/clinical/visits/{$visit->id}", [
             'visitDate' => $this->today(),
             'notes' => 'Corrected version',
-            'rightEyeVisualAcuity' => '6/6',
+            'vaUnaidedOd' => '6/6',
         ])->assertRedirect();
 
         $visit->refresh();
         $this->assertSame('Corrected version', $visit->notes);
-        $this->assertSame('6/6', $visit->right_eye_visual_acuity);
+        $this->assertSame('6/6', $visit->va_unaided_od);
 
         $log = AuditLog::where('action', 'CLINICAL_VISIT_UPDATED')->sole();
         $this->assertSame('First version', $log->old_json['notes']);
@@ -223,7 +219,7 @@ class ClinicalRecordTest extends TestCase
             'patient_id' => $patient->id,
             'author_id' => $owner->id,
             'notes' => 'Rendered visit note',
-            'left_eye_findings' => 'Rendered left eye finding',
+            'assessment' => 'Rendered assessment finding',
         ]);
 
         $this->actingAs($owner)
@@ -233,7 +229,7 @@ class ClinicalRecordTest extends TestCase
             ->assertSee('Penicillin')
             ->assertSee('Asthma')
             ->assertSee('Rendered visit note')
-            ->assertSee('Rendered left eye finding');
+            ->assertSee('Rendered assessment finding');
     }
 
     public function test_clinical_data_never_appears_in_the_patient_export(): void
