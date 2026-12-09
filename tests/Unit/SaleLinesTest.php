@@ -98,7 +98,7 @@ class SaleLinesTest extends TestCase
             );
 
             $this->assertFalse($result['ok']);
-            $this->assertSame('quantityTooHigh', $result['error']);
+            $this->assertSame('invalidAmount', $result['error']);
         }
     }
 

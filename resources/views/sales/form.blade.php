@@ -182,6 +182,16 @@
     function money(v) { return (Math.round(Number(v) * 100) / 100).toFixed(2); }
     function serviceName(s) { return locale === 'am' && s.nameAm ? s.nameAm : (s.nameEn || s.name); }
 
+    function syncPayload() {
+        els.lines.value = JSON.stringify(lines.map(function (l) {
+            if (l.notFullyPaid) {
+                return { isCustom: !!l.isCustom, description: l.description, serviceId: l.serviceId, unitPrice: String(l.unitPrice), qty: l.qty, notFullyPaid: true, paidAmount: l.paidAmount || '' };
+            }
+            if (l.isCustom) return { isCustom: true, description: l.description, unitPrice: String(l.unitPrice), qty: l.qty, notFullyPaid: false };
+            return { serviceId: l.serviceId, qty: l.qty, notFullyPaid: false };
+        }));
+    }
+
     function renderLines() {
         els.linesBody.querySelectorAll('tr:not(#lines-empty)').forEach(function (r) { r.remove(); });
         if (lines.length === 0) {
@@ -206,6 +216,11 @@
                     '<td class="py-2 pr-3">' + paymentHtml + '</td>' +
                     '<td class="py-2 text-right"><button type="button" class="text-sm text-red-600 hover:underline">{{ __('common.delete') }}</button></td>';
                 tr.querySelector('td').textContent = line.isCustom ? (line.description || '(custom)') : (line.name || '');
+                tr.querySelector('.qty-input').addEventListener('input', function (e) {
+                    var v = parseInt(e.target.value, 10);
+                    line.qty = isNaN(v) ? e.target.value : v;
+                    syncPayload();
+                });
                 tr.querySelector('.qty-input').addEventListener('change', function (e) {
                     line.qty = Math.max(1, Math.min(maxQty, Number(e.target.value) || 1));
                     renderLines();
@@ -218,8 +233,13 @@
                 });
                 var paidNowInput = tr.querySelector('.paid-now');
                 if (paidNowInput) {
+                    paidNowInput.addEventListener('input', function (e) {
+                        line.paidAmount = e.target.value;
+                        syncPayload();
+                    });
                     paidNowInput.addEventListener('change', function (e) {
                         line.paidAmount = e.target.value;
+                        syncPayload();
                     });
                 }
                 tr.querySelector('button').addEventListener('click', function () {
@@ -231,13 +251,7 @@
         }
         var total = lines.reduce(function (sum, l) { return sum + Number(l.unitPrice) * l.qty; }, 0);
         els.total.textContent = money(total);
-        els.lines.value = JSON.stringify(lines.map(function (l) {
-            if (l.notFullyPaid) {
-                return { isCustom: !!l.isCustom, description: l.description, serviceId: l.serviceId, unitPrice: String(l.unitPrice), qty: l.qty, notFullyPaid: true, paidAmount: l.paidAmount || '' };
-            }
-            if (l.isCustom) return { isCustom: true, description: l.description, unitPrice: String(l.unitPrice), qty: l.qty, notFullyPaid: false };
-            return { serviceId: l.serviceId, qty: l.qty, notFullyPaid: false };
-        }));
+        syncPayload();
         els.submit.disabled = lines.length === 0;
     }
 
@@ -351,6 +365,27 @@
         document.getElementById('custom-price').value = '';
         renderLines();
     });
+
+    // Read the visible inputs back on submit so the hidden payload always
+    // matches what is on screen, even when a typed value has not yet fired
+    // its change event (Enter key, mobile browsers).
+    document.getElementById('sale-form').addEventListener('submit', function () {
+        els.linesBody.querySelectorAll('tr:not(#lines-empty)').forEach(function (tr, idx) {
+            var line = lines[idx];
+            if (!line) return;
+            var qtyInput = tr.querySelector('.qty-input');
+            if (qtyInput) {
+                var qv = parseInt(qtyInput.value, 10);
+                line.qty = isNaN(qv) ? qtyInput.value : qv;
+            }
+            var paidInput = tr.querySelector('.paid-now');
+            if (paidInput && line.notFullyPaid) {
+                line.paidAmount = paidInput.value;
+            }
+        });
+        syncPayload();
+    });
+
     renderLines();
 })();
 </script>

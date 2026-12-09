@@ -37,6 +37,7 @@ return [
     'invalidCategory' => 'Choose a valid category.',
     'invalidPrice' => 'Enter a valid price.',
     'invalidQuantity' => 'Enter a valid quantity.',
+    'invalidAmount' => 'Enter the amount received now — it must be less than the line total.',
     'imageInvalidType' => 'Image must be PNG, JPEG or WebP',
     'imageTooLarge' => 'Image must be 2 MB or smaller',
     'serviceInactive' => 'This service is inactive and cannot be added to a new sale.',

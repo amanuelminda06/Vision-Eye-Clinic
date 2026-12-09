@@ -65,7 +65,7 @@ final class SaleValidation
                 $paidRaw = $line['paidAmount'] ?? $line['paid'] ?? null;
                 $paidAmount = self::toDecimal($paidRaw);
                 if ($paidAmount === null || (float)$paidAmount <= 0) {
-                    $fields['lines'] = 'invalidQuantity';
+                    $fields['lines'] = 'invalidAmount';
                     continue;
                 }
                 // Will validate paid < lineTotal after computing line total; for now just > 0
@@ -80,13 +80,13 @@ final class SaleValidation
                 }
                 $price = self::toDecimal($priceRaw);
                 if ($price === null || (float)$price < 0) {
-                    $fields['lines'] = 'invalidQuantity';
+                    $fields['lines'] = 'invalidPrice';
                     continue;
                 }
                 $lineTotal = number_format((float)$price * $qtyInt, 2, '.', '');
                 if ($notFullyPaid) {
                     if ($paidAmount === null || (float)$paidAmount <= 0 || bccomp($paidAmount, $lineTotal, 2) >= 0) {
-                        $fields['lines'] = 'invalidQuantity';
+                        $fields['lines'] = 'invalidAmount';
                         continue;
                     }
                 }
@@ -107,7 +107,7 @@ final class SaleValidation
                 }
                 if ($notFullyPaid) {
                     if ($paidAmount === null || (float)$paidAmount <= 0) {
-                        $fields['lines'] = 'invalidQuantity';
+                        $fields['lines'] = 'invalidAmount';
                         continue;
                     }
                     // will check paidAmount < lineTotal in Lines after computing

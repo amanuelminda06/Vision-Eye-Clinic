@@ -148,7 +148,7 @@ class ServiceSaleValidationTest extends TestCase
         $values = $this->validSale();
         $values['lines'] = [['serviceId' => 'svc-1', 'qty' => 2, 'notFullyPaid' => true]];
 
-        $this->assertSame('invalidQuantity', SaleValidation::saleForm($values)['fields']['lines']);
+        $this->assertSame('invalidAmount', SaleValidation::saleForm($values)['fields']['lines']);
     }
 
     public function test_a_partly_paid_amount_must_be_above_zero(): void
@@ -157,7 +157,7 @@ class ServiceSaleValidationTest extends TestCase
             $values = $this->validSale();
             $values['lines'] = [['serviceId' => 'svc-1', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => $paid]];
 
-            $this->assertSame('invalidQuantity', SaleValidation::saleForm($values)['fields']['lines'], var_export($paid, true));
+            $this->assertSame('invalidAmount', SaleValidation::saleForm($values)['fields']['lines'], var_export($paid, true));
         }
     }
 
@@ -178,7 +178,7 @@ class ServiceSaleValidationTest extends TestCase
             $values = $this->validSale();
             $values['lines'] = [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => $paid]];
 
-            $this->assertSame('invalidQuantity', SaleValidation::saleForm($values)['fields']['lines'], $paid);
+            $this->assertSame('invalidAmount', SaleValidation::saleForm($values)['fields']['lines'], $paid);
         }
     }
 

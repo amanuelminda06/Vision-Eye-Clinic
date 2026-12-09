@@ -54,6 +54,54 @@ class SaleCreationTest extends TestCase
         $this->assertSame(sprintf('%d-000001', $year), $sale->receipt_number);
     }
 
+    public function test_a_partly_paid_custom_line_saves_with_the_amount_received_now(): void
+    {
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+
+        // The exact payload the sale form submits for a custom "glasses" line
+        // ticked "Not fully paid" with 1500 received now.
+        $this->actingAs($owner)->post('/sales', [
+            'paymentMethod' => 'CARD',
+            'walkIn' => 'true',
+            'lines' => json_encode([[
+                'isCustom' => true,
+                'description' => 'Glasses',
+                'unitPrice' => '3000.00',
+                'qty' => 1,
+                'notFullyPaid' => true,
+                'paidAmount' => '1500',
+            ]]),
+        ])->assertRedirect()->assertSessionDoesntHaveErrors();
+
+        $line = SaleLine::query()->firstOrFail();
+        $this->assertSame('3000.00', Money::toDecimalString($line->line_total));
+        $this->assertSame('1500.00', Money::toDecimalString($line->paid_amount));
+        $this->assertSame(
+            '1500.00',
+            bcsub((string) $line->line_total, (string) $line->paid_amount, 2),
+        );
+    }
+
+    public function test_a_partly_paid_line_without_an_amount_reports_the_amount_not_the_quantity(): void
+    {
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+
+        $this->actingAs($owner)->post('/sales', [
+            'paymentMethod' => 'CARD',
+            'walkIn' => 'true',
+            'lines' => json_encode([[
+                'isCustom' => true,
+                'description' => 'Glasses',
+                'unitPrice' => '3000.00',
+                'qty' => 1,
+                'notFullyPaid' => true,
+                'paidAmount' => '',
+            ]]),
+        ])->assertSessionHasErrors(['lines' => 'invalidAmount']);
+
+        $this->assertSame(0, Sale::query()->count());
+    }
+
     public function test_the_receipt_numbers_are_sequential_and_gap_free(): void
     {
         $owner = $this->createUser(['role' => Roles::OWNER]);

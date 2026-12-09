@@ -129,7 +129,7 @@ final class Lines
 
         $paid = (string) $paid;
         if (bccomp($paid, $lineTotal, 2) >= 0) {
-            return ['ok' => false, 'error' => 'quantityTooHigh', 'serviceNames' => [$name]];
+            return ['ok' => false, 'error' => 'invalidAmount', 'serviceNames' => [$name]];
         }
 
         return $paid;

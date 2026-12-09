@@ -37,6 +37,7 @@ return [
     'invalidCategory' => 'ትክክለኛ ምድብ ይምረጡ።',
     'invalidPrice' => 'ትክክለኛ ዋጋ ያስገቡ።',
     'invalidQuantity' => 'ትክክለኛ ብዛት ያስገቡ።',
+    'invalidAmount' => 'አሁን የተቀበለውን መጠን ያስገቡ፤ ከመስመር ድምሩ ያነሰ መሆን አለበት።',
     'imageInvalidType' => 'ምስል PNG ወይም JPEG ወይም WebP መሆን አለበት',
     'imageTooLarge' => 'ምስል 2 MB ወይም ከዚያ በታች መሆን አለበት',
     'serviceInactive' => 'ይህ አገልግሎት ተሰናክሏል፤ ለአዲስ ሽያጭ ሊጨመር አይችልም።',
