@@ -94,4 +94,5 @@ return [
     'byCategory' => 'በምድብ',
     'byDoctor' => 'በዶክተር',
     'byPaymentMethod' => 'በክፍያ ዘዴ',
+    'settlementExceedsBalance' => 'የሚለው ድምር የተገነባበረው ድምር ከዚህ ትልቅ ነው',
 ];

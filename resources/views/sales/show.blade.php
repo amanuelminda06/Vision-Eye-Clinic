@@ -121,17 +121,17 @@
             <p class="mt-4 text-center text-xs text-slate-500">{{ __('sales.receiptFooter') }}</p>
         </div>
 
-        {{-- Record payments per line --}}
+        {{-- Settle unpaid balance per line --}}
         @if ($sale['status'] === 'CONFIRMED')
             <section class="no-print card p-5 space-y-3">
-                <h3 class="text-sm font-semibold text-slate-800">Record payment (per line)</h3>
+                <h3 class="text-sm font-semibold text-slate-800">Settle unpaid balance (per line)</h3>
                 @foreach ($sale['lines'] as $line)
                     @if (bccomp($line['balance'], '0', 2) > 0)
                         <form method="POST" action="{{ route('sales.lines.pay', [$sale['id'], $line['id']]) }}" class="flex flex-wrap items-center gap-2 text-sm border-b border-slate-100 pb-2">
                             @csrf
                             <div class="flex-1 min-w-[200px]">{{ $line['serviceNameSnapshot'] }} <span class="text-slate-500">(bal {{ format_money($line['balance'], $currency) }})</span></div>
-                            <input type="number" step="0.01" min="0.01" name="amount" class="input-field w-32" placeholder="Amount" required>
-                            <button type="submit" class="btn-secondary">Pay</button>
+                            <input type="number" step="0.01" min="0.01" name="amount" class="input-field w-32" placeholder="Amount received now" required>
+                            <button type="submit" class="btn-secondary">Settle</button>
                         </form>
                     @endif
                 @endforeach

@@ -59,6 +59,87 @@ class SaleLinesTest extends TestCase
         $this->assertCount(1, $result['lines']);
         $this->assertSame(3, $result['lines'][0]['qty']);
         $this->assertSame('900.00', $result['lines'][0]['lineTotal']);
+        $this->assertSame('900.00', $result['lines'][0]['paidAmount']); // fully paid by default
+        $this->assertSame('900.00', $result['total']);
+    }
+
+    public function test_a_sale_line_is_fully_paid_by_default(): void
+    {
+        $result = Lines::computeSaleLines(
+            [$this->consultation()],
+            [['serviceId' => 'svc-1', 'qty' => 2]],
+        );
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('600.00', $result['lines'][0]['paidAmount']);
+        $this->assertSame('0.00', bcsub($result['lines'][0]['lineTotal'], $result['lines'][0]['paidAmount'], 2));
+    }
+
+    public function test_a_partly_paid_line_stores_the_amount_received_now(): void
+    {
+        $result = Lines::computeSaleLines(
+            [$this->consultation()],
+            [['serviceId' => 'svc-1', 'qty' => 1, 'notFullyPaid' => true, 'paidAmount' => '150.00']],
+        );
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('300.00', $result['lines'][0]['lineTotal']);
+        $this->assertSame('150.00', $result['lines'][0]['paidAmount']);
+        $this->assertSame('150.00', bcsub($result['lines'][0]['lineTotal'], $result['lines'][0]['paidAmount'], 2));
+        $this->assertSame('300.00', $result['total']);
+    }
+
+    public function test_a_part_payment_at_or_above_the_total_is_rejected(): void
+    {
+        foreach (['300.00', '400.00'] as $paid) {
+            $result = Lines::computeSaleLines(
+                [$this->consultation()],
+                [['serviceId' => 'svc-1', 'qty' => 1, 'notFullyPaid' => true, 'paidAmount' => $paid]],
+            );
+
+            $this->assertFalse($result['ok']);
+            $this->assertSame('quantityTooHigh', $result['error']);
+        }
+    }
+
+    public function test_a_custom_line_is_fully_paid_by_default(): void
+    {
+        $result = Lines::computeSaleLines(
+            [],
+            [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2]],
+        );
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('2400.00', $result['lines'][0]['paidAmount']);
+    }
+
+    public function test_a_custom_line_can_be_partly_paid(): void
+    {
+        $result = Lines::computeSaleLines(
+            [],
+            [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => '700.00']],
+        );
+
+        $this->assertTrue($result['ok']);
+        $this->assertSame('700.00', $result['lines'][0]['paidAmount']);
+        $this->assertSame('1700.00', bcsub($result['lines'][0]['lineTotal'], $result['lines'][0]['paidAmount'], 2));
+    }
+
+    public function test_partly_paid_duplicate_service_rows_merge_and_sum_amounts(): void
+    {
+        $result = Lines::computeSaleLines(
+            [$this->consultation()],
+            [
+                ['serviceId' => 'svc-1', 'qty' => 1, 'notFullyPaid' => true, 'paidAmount' => '100.00'],
+                ['serviceId' => 'svc-1', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => '200.00'],
+            ],
+        );
+
+        $this->assertTrue($result['ok']);
+        $this->assertCount(1, $result['lines']);
+        $this->assertSame(3, $result['lines'][0]['qty']);
+        $this->assertSame('900.00', $result['lines'][0]['lineTotal']);
+        $this->assertSame('300.00', $result['lines'][0]['paidAmount']);
     }
 
     public function test_it_keeps_the_price_frozen_at_sale_time(): void

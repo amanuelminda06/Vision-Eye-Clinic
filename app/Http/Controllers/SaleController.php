@@ -232,6 +232,10 @@ class SaleController extends Controller
         $actor = $request->user();
         $sale = Sale::with('lines')->find($id);
         if ($sale === null) abort(404);
+        // RECEPTION may only settle lines on their own sales.
+        if (! Roles::canSeeAllSales($actor->role) && $sale->created_by !== $actor->id) {
+            abort(404);
+        }
         if ($sale->status !== Sale::STATUS_CONFIRMED) {
             return back()->with('actionError', 'voidOnlyConfirmed');
         }
@@ -245,7 +249,7 @@ class SaleController extends Controller
         $amount = number_format((float)$amountRaw, 2, '.', '');
         $balance = bcsub((string)$line->line_total, (string)$line->paid_amount, 2);
         if (bccomp($amount, $balance, 2) > 0) {
-            return back()->with('actionError', 'overpayNotAllowed');
+            return back()->with('actionError', 'settlementExceedsBalance');
         }
 
         $before = ['paidAmount' => (string)$line->paid_amount, 'balance' => $balance];
@@ -253,12 +257,12 @@ class SaleController extends Controller
         $line->save();
 
         $newBalance = bcsub((string)$line->line_total, (string)$line->paid_amount, 2);
-        Audit::write('SaleLine', $line->id, 'SALE_LINE_PAYMENT', $before, [
+        Audit::write('SaleLine', $line->id, 'SALE_LINE_SETTLEMENT', $before, [
             'saleId' => $sale->id,
             'lineDescription' => $line->service_name_snapshot,
-            'amountPaidNow' => $amount,
+            'settlementAmount' => $amount,
             'paidAmountTotal' => (string)$line->paid_amount,
-            'balance' => $newBalance,
+            'balanceAfter' => $newBalance,
         ], ['id' => $actor->id, 'name' => $actor->name]);
 
         return back();

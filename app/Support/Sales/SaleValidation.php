@@ -59,11 +59,16 @@ final class SaleValidation
                 continue;
             }
 
-            $paidRaw = $line['paidAmount'] ?? $line['paid'] ?? '0';
-            $paid = self::toDecimal($paidRaw);
-            if ($paid === null || (float)$paid < 0) {
-                $fields['lines'] = 'invalidQuantity';
-                continue;
+            $notFullyPaid = !empty($line['notFullyPaid']);
+            $paidAmount = null;
+            if ($notFullyPaid) {
+                $paidRaw = $line['paidAmount'] ?? $line['paid'] ?? null;
+                $paidAmount = self::toDecimal($paidRaw);
+                if ($paidAmount === null || (float)$paidAmount <= 0) {
+                    $fields['lines'] = 'invalidQuantity';
+                    continue;
+                }
+                // Will validate paid < lineTotal after computing line total; for now just > 0
             }
 
             if ($isCustom) {
@@ -78,7 +83,21 @@ final class SaleValidation
                     $fields['lines'] = 'invalidQuantity';
                     continue;
                 }
-                $lines[] = ['isCustom' => true, 'description' => $desc, 'unitPrice' => $price, 'qty' => $qtyInt, 'paidAmount' => $paid];
+                $lineTotal = number_format((float)$price * $qtyInt, 2, '.', '');
+                if ($notFullyPaid) {
+                    if ($paidAmount === null || (float)$paidAmount <= 0 || bccomp($paidAmount, $lineTotal, 2) >= 0) {
+                        $fields['lines'] = 'invalidQuantity';
+                        continue;
+                    }
+                }
+                $lines[] = [
+                    'isCustom' => true,
+                    'description' => $desc,
+                    'unitPrice' => $price,
+                    'qty' => $qtyInt,
+                    'notFullyPaid' => $notFullyPaid,
+                    'paidAmount' => $notFullyPaid ? $paidAmount : $lineTotal,
+                ];
             } else {
                 $serviceId = self::str($line['serviceId'] ?? '');
                 $serviceIdOk = mb_strlen($serviceId) >= 1 && mb_strlen($serviceId) <= 64;
@@ -86,7 +105,19 @@ final class SaleValidation
                     $fields['lines'] = 'required';
                     continue;
                 }
-                $lines[] = ['serviceId' => $serviceId, 'qty' => $qtyInt, 'paidAmount' => $paid];
+                if ($notFullyPaid) {
+                    if ($paidAmount === null || (float)$paidAmount <= 0) {
+                        $fields['lines'] = 'invalidQuantity';
+                        continue;
+                    }
+                    // will check paidAmount < lineTotal in Lines after computing
+                }
+                $lines[] = [
+                    'serviceId' => $serviceId,
+                    'qty' => $qtyInt,
+                    'notFullyPaid' => $notFullyPaid,
+                    'paidAmount' => $notFullyPaid ? $paidAmount : null,
+                ];
             }
         }
 

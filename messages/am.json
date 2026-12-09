@@ -828,7 +828,8 @@
         "byService": "በአገልግሎት",
         "byCategory": "በምድብ",
         "byDoctor": "በዶክተር",
-        "byPaymentMethod": "በክፍያ ዘዴ"
+        "byPaymentMethod": "በክፍያ ዘዴ",
+        "settlementExceedsBalance": "የሚለው ድምር የተገነባበረው ድምር ከዚህ ትልቅ ነው"
     },
     "hr": {
         "scheduleTitle": "መርሃ ግብር",

@@ -456,6 +456,7 @@ final class SaleQueries
             $bal = bcsub((string)$l->line_total, (string)$l->paid_amount, 2);
             if (bccomp($bal, '0', 2) <= 0) continue;
             $out[] = [
+                'lineId' => $l->id,
                 'saleId' => $l->sale_id,
                 'receiptNumber' => $l->sale->receipt_number ?? '',
                 'saleDate' => $l->sale->sale_date ?? null,
@@ -473,18 +474,20 @@ final class SaleQueries
     {
         $lines = \App\Models\SaleLine::query()
             ->whereHas('sale', fn($q) => $q->where('status', \App\Models\Sale::STATUS_CONFIRMED))
+            ->with(['sale:id,patient_id'])
             ->get(['sale_id', 'paid_amount', 'line_total']);
-        $unpaidLines = $lines->filter(fn($l) => (float)$l->paid_amount < (float)$l->line_total);
-        $countLines = $unpaidLines->count();
+
+        $unpaid = $lines->filter(fn($l) => bccomp((string)$l->line_total, (string)$l->paid_amount, 2) > 0);
+
         $totalOwed = '0.00';
-        foreach ($unpaidLines as $l) {
-            $bal = bcsub((string)$l->line_total, (string)$l->paid_amount, 2);
-            $totalOwed = bcadd($totalOwed, $bal, 2);
+        foreach ($unpaid as $l) {
+            $totalOwed = bcadd($totalOwed, bcsub((string)$l->line_total, (string)$l->paid_amount, 2), 2);
         }
-        $saleIds = $unpaidLines->pluck('sale_id')->unique();
-        $patientCount = \App\Models\Sale::query()->whereIn('id', $saleIds)->whereNotNull('patient_id')->distinct('patient_id')->count('patient_id');
+
+        $patientCount = $unpaid->pluck('sale.patient_id')->filter()->unique()->count();
+
         return [
-            'unpaidLinesCount' => $countLines,
+            'unpaidLinesCount' => $unpaid->count(),
             'patientsOwingCount' => $patientCount,
             'totalOwed' => \App\Support\Money::toDecimalString($totalOwed),
         ];

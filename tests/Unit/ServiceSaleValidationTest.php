@@ -140,7 +140,46 @@ class ServiceSaleValidationTest extends TestCase
         $this->assertSame([], $result['fields']);
         $this->assertSame('CASH', $result['values']['paymentMethod']);
         $this->assertFalse($result['values']['walkIn']);
-        $this->assertSame([['serviceId' => 'svc-1', 'qty' => 2, 'paidAmount' => '0.00']], $result['values']['lines']);
+        $this->assertSame([['serviceId' => 'svc-1', 'qty' => 2, 'notFullyPaid' => false, 'paidAmount' => null]], $result['values']['lines']);
+    }
+
+    public function test_a_partly_paid_line_requires_an_amount_received_now(): void
+    {
+        $values = $this->validSale();
+        $values['lines'] = [['serviceId' => 'svc-1', 'qty' => 2, 'notFullyPaid' => true]];
+
+        $this->assertSame('invalidQuantity', SaleValidation::saleForm($values)['fields']['lines']);
+    }
+
+    public function test_a_partly_paid_amount_must_be_above_zero(): void
+    {
+        foreach ([null, '', '0', '0.00', '-50.00'] as $paid) {
+            $values = $this->validSale();
+            $values['lines'] = [['serviceId' => 'svc-1', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => $paid]];
+
+            $this->assertSame('invalidQuantity', SaleValidation::saleForm($values)['fields']['lines'], var_export($paid, true));
+        }
+    }
+
+    public function test_a_custom_partly_paid_line_stores_the_amount_received_now(): void
+    {
+        $values = $this->validSale();
+        $values['lines'] = [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => '700.00']];
+
+        $result = SaleValidation::saleForm($values);
+
+        $this->assertSame([], $result['fields']);
+        $this->assertSame('700.00', $result['values']['lines'][0]['paidAmount']);
+    }
+
+    public function test_a_custom_partly_paid_amount_cannot_meet_or_exceed_the_line_total(): void
+    {
+        foreach (['2400.00', '2500.00'] as $paid) {
+            $values = $this->validSale();
+            $values['lines'] = [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => $paid]];
+
+            $this->assertSame('invalidQuantity', SaleValidation::saleForm($values)['fields']['lines'], $paid);
+        }
     }
 
     public function test_the_payment_method_must_be_known(): void

@@ -828,7 +828,8 @@
         "byService": "By service",
         "byCategory": "By category",
         "byDoctor": "By doctor",
-        "byPaymentMethod": "By payment method"
+        "byPaymentMethod": "By payment method",
+        "settlementExceedsBalance": "Amount exceeds the unpaid balance."
     },
     "hr": {
         "scheduleTitle": "Schedule",

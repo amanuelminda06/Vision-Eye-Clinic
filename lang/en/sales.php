@@ -94,4 +94,5 @@ return [
     'byCategory' => 'By category',
     'byDoctor' => 'By doctor',
     'byPaymentMethod' => 'By payment method',
+    'settlementExceedsBalance' => 'Amount exceeds the unpaid balance.',
 ];
