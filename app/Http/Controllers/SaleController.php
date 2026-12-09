@@ -84,7 +84,7 @@ class SaleController extends Controller
             'services' => $services,
             'doctors' => SaleQueries::listDoctorOptions(),
             'prefillServiceId' => $prefillServiceId,
-        ]);
+        ])->header('Cache-Control', 'no-store');
     }
 
     /** POST /sales — create + confirm a sale. */

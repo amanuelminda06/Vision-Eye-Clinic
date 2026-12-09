@@ -85,7 +85,7 @@ final class SaleValidation
                 }
                 $lineTotal = number_format((float)$price * $qtyInt, 2, '.', '');
                 if ($notFullyPaid) {
-                    if ($paidAmount === null || (float)$paidAmount <= 0 || bccomp($paidAmount, $lineTotal, 2) >= 0) {
+                    if ($paidAmount === null || (float)$paidAmount <= 0 || bccomp($paidAmount, $lineTotal, 2) > 0) {
                         $fields['lines'] = 'invalidAmount';
                         continue;
                     }
@@ -110,7 +110,7 @@ final class SaleValidation
                         $fields['lines'] = 'invalidAmount';
                         continue;
                     }
-                    // will check paidAmount < lineTotal in Lines after computing
+                    // will check paidAmount <= lineTotal in Lines after computing
                 }
                 $lines[] = [
                     'serviceId' => $serviceId,

@@ -89,17 +89,27 @@ class SaleLinesTest extends TestCase
         $this->assertSame('300.00', $result['total']);
     }
 
-    public function test_a_part_payment_at_or_above_the_total_is_rejected(): void
+    public function test_a_part_payment_equal_to_the_total_pays_the_line_in_full(): void
     {
-        foreach (['300.00', '400.00'] as $paid) {
-            $result = Lines::computeSaleLines(
-                [$this->consultation()],
-                [['serviceId' => 'svc-1', 'qty' => 1, 'notFullyPaid' => true, 'paidAmount' => $paid]],
-            );
+        $result = Lines::computeSaleLines(
+            [$this->consultation()],
+            [['serviceId' => 'svc-1', 'qty' => 1, 'notFullyPaid' => true, 'paidAmount' => '300.00']],
+        );
 
-            $this->assertFalse($result['ok']);
-            $this->assertSame('invalidAmount', $result['error']);
-        }
+        $this->assertTrue($result['ok']);
+        $this->assertSame('300.00', $result['lines'][0]['paidAmount']);
+        $this->assertSame('0.00', bcsub($result['lines'][0]['lineTotal'], $result['lines'][0]['paidAmount'], 2));
+    }
+
+    public function test_a_part_payment_above_the_total_is_rejected(): void
+    {
+        $result = Lines::computeSaleLines(
+            [$this->consultation()],
+            [['serviceId' => 'svc-1', 'qty' => 1, 'notFullyPaid' => true, 'paidAmount' => '400.00']],
+        );
+
+        $this->assertFalse($result['ok']);
+        $this->assertSame('invalidAmount', $result['error']);
     }
 
     public function test_a_custom_line_is_fully_paid_by_default(): void

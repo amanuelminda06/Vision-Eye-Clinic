@@ -116,8 +116,9 @@ final class Lines
     /**
      * The amount that counts as "received now" for one line: fully paid by
      * default (the whole line total); otherwise the amount received now,
-     * which must be above zero and below the line total. Returns an error
-     * array when the amount aborts the sale.
+     * which must be above zero and at most the line total (an amount equal
+     * to the total simply pays the line in full). Returns an error array
+     * when the amount aborts the sale.
      *
      * @return string|array{ok: false, error: string, serviceNames: list<string>}
      */
@@ -128,7 +129,7 @@ final class Lines
         }
 
         $paid = (string) $paid;
-        if (bccomp($paid, $lineTotal, 2) >= 0) {
+        if (bccomp($paid, $lineTotal, 2) > 0) {
             return ['ok' => false, 'error' => 'invalidAmount', 'serviceNames' => [$name]];
         }
 

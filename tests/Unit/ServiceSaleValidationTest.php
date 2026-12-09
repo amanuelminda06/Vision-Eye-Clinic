@@ -172,9 +172,20 @@ class ServiceSaleValidationTest extends TestCase
         $this->assertSame('700.00', $result['values']['lines'][0]['paidAmount']);
     }
 
-    public function test_a_custom_partly_paid_amount_cannot_meet_or_exceed_the_line_total(): void
+    public function test_a_custom_partly_paid_amount_equal_to_the_line_total_is_accepted(): void
     {
-        foreach (['2400.00', '2500.00'] as $paid) {
+        $values = $this->validSale();
+        $values['lines'] = [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => '2400.00']];
+
+        $result = SaleValidation::saleForm($values);
+
+        $this->assertSame([], $result['fields']);
+        $this->assertSame('2400.00', $result['values']['lines'][0]['paidAmount']);
+    }
+
+    public function test_a_custom_partly_paid_amount_cannot_exceed_the_line_total(): void
+    {
+        foreach (['2500.00'] as $paid) {
             $values = $this->validSale();
             $values['lines'] = [['isCustom' => true, 'description' => 'Frame', 'unitPrice' => '1200.00', 'qty' => 2, 'notFullyPaid' => true, 'paidAmount' => $paid]];
 
