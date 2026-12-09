@@ -140,7 +140,7 @@ class ServiceSaleValidationTest extends TestCase
         $this->assertSame([], $result['fields']);
         $this->assertSame('CASH', $result['values']['paymentMethod']);
         $this->assertFalse($result['values']['walkIn']);
-        $this->assertSame([['serviceId' => 'svc-1', 'qty' => 2]], $result['values']['lines']);
+        $this->assertSame([['serviceId' => 'svc-1', 'qty' => 2, 'paidAmount' => '0.00']], $result['values']['lines']);
     }
 
     public function test_the_payment_method_must_be_known(): void

@@ -82,6 +82,7 @@
                         <div class="text-xs font-semibold text-slate-600">Custom line item</div>
                         <input class="input-field" id="custom-desc" type="text" placeholder="Description (or pick a service above to prefill)" maxlength="255">
                         <input class="input-field" id="custom-price" type="number" step="0.01" min="0" placeholder="Price (this sale only)">
+                        <input class="input-field" id="custom-paid" type="number" step="0.01" min="0" placeholder="Paid now (optional)">
                         <button type="button" id="add-custom" class="btn-secondary text-sm">Add custom line</button>
                     </div>
 
@@ -93,6 +94,7 @@
                                     <th class="py-2 pr-3 font-medium">{{ __('sales.unitPrice') }}</th>
                                     <th class="py-2 pr-3 font-medium">{{ __('sales.qty') }}</th>
                                     <th class="py-2 pr-3 font-medium">{{ __('sales.lineTotal') }}</th>
+                                    <th class="py-2 pr-3 font-medium">Paid now</th>
                                     <th class="py-2 font-medium"></th>
                                 </tr>
                             </thead>
@@ -149,7 +151,11 @@
     var prefill = @json($prefillLine);
     var maxQty = {{ \App\Support\Sales\Constants::MAX_QTY }};
     var locale = @json($locale);
-    var lines = prefill ? [prefill] : [];
+    var lines = [];
+    if (prefill) {
+        prefill.paidAmount = prefill.paidAmount || '0.00';
+        lines = [prefill];
+    }
 
     var els = {
         patientId: document.getElementById('patientId'),
@@ -185,15 +191,25 @@
             lines.forEach(function (line, idx) {
                 var tr = document.createElement('tr');
                 tr.className = 'border-b border-slate-100 last:border-0';
+                var paidVal = line.paidAmount != null ? line.paidAmount : '0.00';
                 tr.innerHTML =
                     '<td class="py-2 pr-3 font-medium text-slate-900"></td>' +
                     '<td class="py-2 pr-3 text-slate-600">' + money(line.unitPrice) + '</td>' +
                     '<td class="py-2 pr-3"><input class="input-field w-20" type="number" min="1" max="' + maxQty + '" value="' + line.qty + '"></td>' +
                     '<td class="py-2 pr-3 font-medium text-slate-900">' + money(line.unitPrice * line.qty) + '</td>' +
+                    '<td class="py-2 pr-3"><input class="input-field w-24 paid-input" type="number" step="0.01" min="0" value="' + paidVal + '"></td>' +
                     '<td class="py-2 text-right"><button type="button" class="text-sm text-red-600 hover:underline">{{ __('common.delete') }}</button></td>';
                 tr.querySelector('td').textContent = line.isCustom ? (line.description || '(custom)') : (line.name || '');
-                tr.querySelector('input').addEventListener('change', function (e) {
+                var qtyInput = tr.querySelector('input[type="number"]:not(.paid-input)');
+                qtyInput.addEventListener('change', function (e) {
                     line.qty = Math.max(1, Math.min(maxQty, Number(e.target.value) || 1));
+                    renderLines();
+                });
+                var paidInput = tr.querySelector('.paid-input');
+                paidInput.addEventListener('change', function (e) {
+                    var v = parseFloat(e.target.value || '0');
+                    if (isNaN(v) || v < 0) v = 0;
+                    line.paidAmount = v.toFixed(2);
                     renderLines();
                 });
                 tr.querySelector('button').addEventListener('click', function () {
@@ -206,8 +222,9 @@
         var total = lines.reduce(function (sum, l) { return sum + Number(l.unitPrice) * l.qty; }, 0);
         els.total.textContent = money(total);
         els.lines.value = JSON.stringify(lines.map(function (l) {
-            if (l.isCustom) return { isCustom: true, description: l.description, unitPrice: String(l.unitPrice), qty: l.qty };
-            return { serviceId: l.serviceId, qty: l.qty };
+            var paid = l.paidAmount != null ? String(l.paidAmount) : '0.00';
+            if (l.isCustom) return { isCustom: true, description: l.description, unitPrice: String(l.unitPrice), qty: l.qty, paidAmount: paid };
+            return { serviceId: l.serviceId, qty: l.qty, paidAmount: paid };
         }));
         els.submit.disabled = lines.length === 0;
     }
@@ -216,6 +233,7 @@
         // Prefill custom panel instead of auto-adding
         document.getElementById('custom-desc').value = serviceName(service);
         document.getElementById('custom-price').value = service.currentPrice;
+        document.getElementById('custom-paid').value = '0.00';
         els.serviceQuery.value = '';
         els.serviceResults.classList.add('hidden');
     }
@@ -317,10 +335,13 @@
     document.getElementById('add-custom').addEventListener('click', function() {
         var desc = (document.getElementById('custom-desc').value || '').trim();
         var price = parseFloat(document.getElementById('custom-price').value || '0');
+        var paid = parseFloat(document.getElementById('custom-paid').value || '0');
         if (!desc || isNaN(price) || price < 0) { alert('Enter description and a valid price.'); return; }
-        lines.push({ isCustom: true, description: desc, unitPrice: price.toFixed(2), qty: 1 });
+        if (isNaN(paid) || paid < 0) paid = 0;
+        lines.push({ isCustom: true, description: desc, unitPrice: price.toFixed(2), qty: 1, paidAmount: paid.toFixed(2) });
         document.getElementById('custom-desc').value = '';
         document.getElementById('custom-price').value = '';
+        document.getElementById('custom-paid').value = '';
         renderLines();
     });
     renderLines();

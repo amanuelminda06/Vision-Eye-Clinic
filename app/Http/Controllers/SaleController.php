@@ -173,6 +173,7 @@ class SaleController extends Controller
                     'qty' => $line['qty'],
                     'unit_price' => $line['unitPrice'],
                     'line_total' => $line['lineTotal'],
+                    'paid_amount' => $line['paidAmount'] ?? '0.00',
                 ]);
             }
 
@@ -191,6 +192,7 @@ class SaleController extends Controller
                 'qty' => $line['qty'],
                 'unitPrice' => Money::formatMoney($line['unitPrice']),
                 'lineTotal' => Money::formatMoney($line['lineTotal']),
+                'paidAmount' => Money::formatMoney($line['paidAmount'] ?? '0.00'),
             ], $computed['lines']),
         ], ['id' => $actor->id, 'name' => $actor->name]);
 

@@ -59,6 +59,13 @@ final class SaleValidation
                 continue;
             }
 
+            $paidRaw = $line['paidAmount'] ?? $line['paid'] ?? '0';
+            $paid = self::toDecimal($paidRaw);
+            if ($paid === null || (float)$paid < 0) {
+                $fields['lines'] = 'invalidQuantity';
+                continue;
+            }
+
             if ($isCustom) {
                 $desc = trim(self::str($line['description'] ?? ''));
                 $priceRaw = $line['unitPrice'] ?? $line['price'] ?? null;
@@ -71,7 +78,7 @@ final class SaleValidation
                     $fields['lines'] = 'invalidQuantity';
                     continue;
                 }
-                $lines[] = ['isCustom' => true, 'description' => $desc, 'unitPrice' => $price, 'qty' => $qtyInt];
+                $lines[] = ['isCustom' => true, 'description' => $desc, 'unitPrice' => $price, 'qty' => $qtyInt, 'paidAmount' => $paid];
             } else {
                 $serviceId = self::str($line['serviceId'] ?? '');
                 $serviceIdOk = mb_strlen($serviceId) >= 1 && mb_strlen($serviceId) <= 64;
@@ -79,7 +86,7 @@ final class SaleValidation
                     $fields['lines'] = 'required';
                     continue;
                 }
-                $lines[] = ['serviceId' => $serviceId, 'qty' => $qtyInt];
+                $lines[] = ['serviceId' => $serviceId, 'qty' => $qtyInt, 'paidAmount' => $paid];
             }
         }
 
