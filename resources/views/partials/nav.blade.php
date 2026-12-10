@@ -4,6 +4,7 @@
         'pms' => 'Patient management system',
         'cdm' => 'Clinical data management',
         'hrm' => 'Human resource management',
+        'ims' => 'Inventory management system',
         'mms' => 'Message management system',
         'cms' => 'Clinic management system',
     ];
