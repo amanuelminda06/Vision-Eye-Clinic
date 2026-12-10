@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Models\InventoryItem;
 use App\Models\Patient;
 use App\Models\Sale;
-use App\Models\SaleLine;
 use App\Models\Service;
 use App\Models\Staff;
 use App\Support\Audit;
 use App\Support\ClinicTime;
+use App\Support\Inventory\InventoryQueries;
 use App\Support\Money;
 use App\Support\Roles;
 use App\Support\Sales\Constants;
@@ -51,7 +52,8 @@ class SaleController extends Controller
         $filters = SaleQueries::scopeToActor($this->readFilters($request), $actor, $todayKey);
         $result = SaleQueries::listSales($filters, $tz);
 
-        $unpaidSummary = \App\Support\Sales\SaleQueries::unpaidSummary();
+        $unpaidSummary = SaleQueries::unpaidSummary();
+
         return response()->view('sales.index', [
             'rows' => $result['rows'],
             'total' => $result['total'],
@@ -67,7 +69,8 @@ class SaleController extends Controller
     /** GET /sales/unpaid — list unpaid lines. */
     public function unpaid(Request $request): Response
     {
-        $lines = \App\Support\Sales\SaleQueries::unpaidLines();
+        $lines = SaleQueries::unpaidLines();
+
         return response()->view('sales.unpaid', [
             'lines' => $lines,
         ]);
@@ -82,6 +85,7 @@ class SaleController extends Controller
         return response()->view('sales.form', [
             'patient' => null,
             'services' => $services,
+            'inventoryItems' => InventoryQueries::listSellableItems(),
             'doctors' => SaleQueries::listDoctorOptions(),
             'prefillServiceId' => $prefillServiceId,
         ])->header('Cache-Control', 'no-store');
@@ -142,7 +146,20 @@ class SaleController extends Controller
             'active' => (bool) $service->active,
         ])->all();
 
-        $computed = Lines::computeSaleLines($snapshots, $values['lines']);
+        $inventoryIds = array_values(array_unique(array_filter(array_map(fn (array $l): ?string => $l['inventoryItemId'] ?? null, $values['lines']))));
+        $inventoryItems = $inventoryIds === [] ? collect() : InventoryItem::query()->whereIn('id', $inventoryIds)->get();
+
+        $inventorySnapshots = $inventoryItems->map(fn (InventoryItem $item): array => [
+            'id' => $item->id,
+            'name' => $item->name,
+            'currentPrice' => Money::toDecimalString($item->price),
+            'brandName' => $item->brand_name,
+            'typeName' => $item->type_name,
+            'status' => $item->status,
+            'quantity' => (int) $item->quantity,
+        ])->all();
+
+        $computed = Lines::computeSaleLines($snapshots, $values['lines'], $inventorySnapshots);
 
         if (! $computed['ok']) {
             return back()->withErrors(['lines' => $computed['error']])->withInput();
@@ -151,34 +168,74 @@ class SaleController extends Controller
         $tz = Settings::timezone();
         $now = ClinicTime::nowUtc();
 
-        $sale = DB::transaction(function () use ($patientId, $doctorId, $values, $computed, $now, $tz, $actor): Sale {
-            $receiptNumber = Receipt::nextReceiptNumber($now, $tz);
+        $stockChanges = [];
+        try {
+            $sale = DB::transaction(function () use ($patientId, $doctorId, $values, $computed, $now, $tz, $actor, &$stockChanges): Sale {
+                // IMS stock is decremented in the same transaction as the
+                // sale, guarded so quantity can never drop below zero. A
+                // failed guard rolls the whole sale (and its receipt
+                // number) back.
+                foreach ($computed['lines'] as $line) {
+                    if (empty($line['inventoryItemId'])) {
+                        continue;
+                    }
+                    $item = InventoryItem::query()->whereKey($line['inventoryItemId'])->lockForUpdate()->first();
+                    if ($item === null || $item->status !== InventoryItem::STATUS_IN_STOCK || (int) $item->quantity < (int) $line['qty']) {
+                        throw new \RuntimeException('insufficientStock');
+                    }
+                    $beforeQty = (int) $item->quantity;
+                    $item->forceFill(['quantity' => $beforeQty - (int) $line['qty']])->save();
+                    $stockChanges[] = [
+                        'itemId' => $item->id,
+                        'before' => $beforeQty,
+                        'after' => $beforeQty - (int) $line['qty'],
+                        'qtySold' => (int) $line['qty'],
+                    ];
+                }
 
-            $sale = Sale::create([
-                'receipt_number' => $receiptNumber,
-                'patient_id' => $patientId,
-                'doctor_id' => $doctorId,
-                'sale_date' => $now,
-                'status' => Sale::STATUS_CONFIRMED,
-                'payment_method' => $values['paymentMethod'],
-                'total' => $computed['total'],
-                'created_by' => $actor->id,
-                'confirmed_at' => $now,
-            ]);
+                $receiptNumber = Receipt::nextReceiptNumber($now, $tz);
 
-            foreach ($computed['lines'] as $line) {
-                $sale->lines()->create([
-                    'service_id' => $line['serviceId'],
-                    'service_name_snapshot' => $line['serviceNameSnapshot'],
-                    'qty' => $line['qty'],
-                    'unit_price' => $line['unitPrice'],
-                    'line_total' => $line['lineTotal'],
-                    'paid_amount' => $line['paidAmount'] ?? '0.00',
+                $sale = Sale::create([
+                    'receipt_number' => $receiptNumber,
+                    'patient_id' => $patientId,
+                    'doctor_id' => $doctorId,
+                    'sale_date' => $now,
+                    'status' => Sale::STATUS_CONFIRMED,
+                    'payment_method' => $values['paymentMethod'],
+                    'total' => $computed['total'],
+                    'created_by' => $actor->id,
+                    'confirmed_at' => $now,
                 ]);
-            }
 
-            return $sale;
-        });
+                foreach ($computed['lines'] as $line) {
+                    $sale->lines()->create([
+                        'service_id' => $line['serviceId'],
+                        'inventory_item_id' => $line['inventoryItemId'] ?? null,
+                        'inventory_brand_snapshot' => $line['inventoryBrandSnapshot'] ?? null,
+                        'inventory_type_snapshot' => $line['inventoryTypeSnapshot'] ?? null,
+                        'service_name_snapshot' => $line['serviceNameSnapshot'],
+                        'qty' => $line['qty'],
+                        'unit_price' => $line['unitPrice'],
+                        'line_total' => $line['lineTotal'],
+                        'paid_amount' => $line['paidAmount'] ?? '0.00',
+                    ]);
+                }
+
+                return $sale;
+            });
+        } catch (\RuntimeException $e) {
+            if ($e->getMessage() === 'insufficientStock') {
+                return back()->withErrors(['lines' => 'insufficientStock'])->withInput();
+            }
+            throw $e;
+        }
+
+        foreach ($stockChanges as $change) {
+            Audit::write('InventoryItem', $change['itemId'], 'INVENTORY_ITEM_SOLD',
+                ['quantity' => $change['before']],
+                ['quantity' => $change['after'], 'qtySold' => $change['qtySold'], 'saleId' => $sale->id],
+                ['id' => $actor->id, 'name' => $actor->name]);
+        }
 
         Audit::write('Sale', $sale->id, 'SALE_CREATED', null, [
             'receiptNumber' => $sale->receipt_number,
@@ -189,6 +246,9 @@ class SaleController extends Controller
             'total' => Money::toDecimalString($sale->total),
             'lines' => array_map(fn (array $line): array => [
                 'service' => $line['serviceNameSnapshot'],
+                'inventoryItemId' => $line['inventoryItemId'] ?? null,
+                'brand' => $line['inventoryBrandSnapshot'] ?? null,
+                'type' => $line['inventoryTypeSnapshot'] ?? null,
                 'qty' => $line['qty'],
                 'unitPrice' => Money::formatMoney($line['unitPrice']),
                 'lineTotal' => Money::formatMoney($line['lineTotal']),
@@ -231,7 +291,9 @@ class SaleController extends Controller
     {
         $actor = $request->user();
         $sale = Sale::with('lines')->find($id);
-        if ($sale === null) abort(404);
+        if ($sale === null) {
+            abort(404);
+        }
         // RECEPTION may only settle lines on their own sales.
         if (! Roles::canSeeAllSales($actor->role) && $sale->created_by !== $actor->id) {
             abort(404);
@@ -240,28 +302,30 @@ class SaleController extends Controller
             return back()->with('actionError', 'voidOnlyConfirmed');
         }
         $line = $sale->lines->firstWhere('id', $lineId);
-        if ($line === null) abort(404);
+        if ($line === null) {
+            abort(404);
+        }
 
-        $amountRaw = (string)$request->input('amount', '');
-        if (!is_numeric($amountRaw) || (float)$amountRaw <= 0) {
+        $amountRaw = (string) $request->input('amount', '');
+        if (! is_numeric($amountRaw) || (float) $amountRaw <= 0) {
             return back()->withErrors(['amount' => 'required'])->withInput();
         }
-        $amount = number_format((float)$amountRaw, 2, '.', '');
-        $balance = bcsub((string)$line->line_total, (string)$line->paid_amount, 2);
+        $amount = number_format((float) $amountRaw, 2, '.', '');
+        $balance = bcsub((string) $line->line_total, (string) $line->paid_amount, 2);
         if (bccomp($amount, $balance, 2) > 0) {
             return back()->with('actionError', 'settlementExceedsBalance');
         }
 
-        $before = ['paidAmount' => (string)$line->paid_amount, 'balance' => $balance];
-        $line->paid_amount = bcadd((string)$line->paid_amount, $amount, 2);
+        $before = ['paidAmount' => (string) $line->paid_amount, 'balance' => $balance];
+        $line->paid_amount = bcadd((string) $line->paid_amount, $amount, 2);
         $line->save();
 
-        $newBalance = bcsub((string)$line->line_total, (string)$line->paid_amount, 2);
+        $newBalance = bcsub((string) $line->line_total, (string) $line->paid_amount, 2);
         Audit::write('SaleLine', $line->id, 'SALE_LINE_SETTLEMENT', $before, [
             'saleId' => $sale->id,
             'lineDescription' => $line->service_name_snapshot,
             'settlementAmount' => $amount,
-            'paidAmountTotal' => (string)$line->paid_amount,
+            'paidAmountTotal' => (string) $line->paid_amount,
             'balanceAfter' => $newBalance,
         ], ['id' => $actor->id, 'name' => $actor->name]);
 

@@ -61,4 +61,8 @@ return [
     'guardianSelf' => 'A patient cannot be their own guardian.',
     'guardianCycle' => 'That guardian would create a loop in the family link.',
     'afterToday' => 'The date cannot be in the future',
+    'itemCodeTaken' => 'This item ID is already in use.',
+    'insufficientStock' => 'Not enough stock for this item.',
+    'inventoryUnavailable' => 'This item is damaged or expired and cannot be sold.',
+    'inventoryMissing' => 'This IMS item no longer exists.',
 ];

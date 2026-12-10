@@ -34,4 +34,7 @@ return [
     'reports' => 'Reports',
     'expand' => 'Expand module',
     'collapse' => 'Collapse module',
+    'ims' => 'Inventory Management System (IMS)',
+    'inventory' => 'IMS',
+    'inventoryAnalytics' => 'IMS analytics',
 ];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Models\InventoryItem;
 use App\Models\Sale;
 use App\Support\Audit;
 use App\Support\ClinicTime;
@@ -11,6 +12,7 @@ use App\Support\Sales\SaleQueries;
 use App\Support\Sales\SaleValidation;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -90,12 +92,18 @@ class SaleVoidController extends Controller
         }
 
         $actor = $request->user();
-        $sale->forceFill([
-            'status' => Sale::STATUS_VOIDED,
-            'voided_by' => $actor->id,
-            'void_reason' => $validated['value'],
-            'voided_at' => ClinicTime::nowUtc(),
-        ])->save();
+        $sale->load('lines');
+        $stockChanges = [];
+        DB::transaction(function () use ($sale, $actor, $validated, &$stockChanges): void {
+            $sale->forceFill([
+                'status' => Sale::STATUS_VOIDED,
+                'voided_by' => $actor->id,
+                'void_reason' => $validated['value'],
+                'voided_at' => ClinicTime::nowUtc(),
+            ])->save();
+            $this->restoreInventoryStock($sale, $stockChanges);
+        });
+        $this->auditStockRestored($stockChanges, $sale, $actor);
 
         Audit::write('Sale', $id, 'SALE_VOIDED',
             ['status' => 'CONFIRMED'],
@@ -127,12 +135,18 @@ class SaleVoidController extends Controller
         $requester = $sale->void_requested_by;
         $reason = $sale->void_request_reason;
 
-        $sale->forceFill([
-            'status' => Sale::STATUS_VOIDED,
-            'voided_by' => $actor->id,
-            'void_reason' => $reason,
-            'voided_at' => ClinicTime::nowUtc(),
-        ])->save();
+        $sale->load('lines');
+        $stockChanges = [];
+        DB::transaction(function () use ($sale, $actor, $reason, &$stockChanges): void {
+            $sale->forceFill([
+                'status' => Sale::STATUS_VOIDED,
+                'voided_by' => $actor->id,
+                'void_reason' => $reason,
+                'voided_at' => ClinicTime::nowUtc(),
+            ])->save();
+            $this->restoreInventoryStock($sale, $stockChanges);
+        });
+        $this->auditStockRestored($stockChanges, $sale, $actor);
 
         Audit::write('Sale', $id, 'SALE_VOID_APPROVED',
             ['status' => 'CONFIRMED', 'voidRequestedBy' => $requester],
@@ -186,5 +200,41 @@ class SaleVoidController extends Controller
     private function backToSale(string $id): RedirectResponse
     {
         return redirect("/sales/{$id}");
+    }
+
+    /**
+     * Give sold IMS quantities back to stock when a sale is voided. Must run
+     * inside the void transaction; the item's status is left untouched.
+     *
+     * @param  list<array{itemId: string, before: int, after: int, qty: int}>  $changes
+     */
+    private function restoreInventoryStock(Sale $sale, array &$changes): void
+    {
+        foreach ($sale->lines as $line) {
+            if (empty($line->inventory_item_id)) {
+                continue;
+            }
+            $item = InventoryItem::query()->whereKey($line->inventory_item_id)->lockForUpdate()->first();
+            if ($item === null) {
+                continue;
+            }
+            $before = (int) $item->quantity;
+            $after = $before + (int) $line->qty;
+            $item->forceFill(['quantity' => $after])->save();
+            $changes[] = ['itemId' => $item->id, 'before' => $before, 'after' => $after, 'qty' => (int) $line->qty];
+        }
+    }
+
+    /**
+     * @param  list<array{itemId: string, before: int, after: int, qty: int}>  $changes
+     */
+    private function auditStockRestored(array $changes, Sale $sale, object $actor): void
+    {
+        foreach ($changes as $change) {
+            Audit::write('InventoryItem', $change['itemId'], 'INVENTORY_STOCK_RESTORED',
+                ['quantity' => $change['before']],
+                ['quantity' => $change['after'], 'qtyRestored' => $change['qty'], 'saleId' => $sale->id],
+                ['id' => $actor->id, 'name' => $actor->name]);
+        }
     }
 }

@@ -14,6 +14,15 @@
     ])->values();
 
     $locale = app()->getLocale();
+    $inventoryOptions = ($inventoryItems ?? collect())->map(fn ($i): array => [
+        'id' => $i->id,
+        'name' => $i->name,
+        'itemCode' => $i->item_code,
+        'brandName' => $i->brand_name,
+        'typeName' => $i->type_name,
+        'quantity' => (int) $i->quantity,
+        'currentPrice' => \App\Support\Money::toDecimalString($i->price),
+    ])->values();
     $tv = fn (?string $key) => $key === null ? null : field_error($key);
     $prefillLine = null;
     if ($prefillServiceId !== '') {
@@ -104,6 +113,29 @@
                     </div>
                     @error('lines')<p role="alert" class="text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
                 </section>
+
+                {{-- IMS items --}}
+                <section class="card space-y-3 p-5">
+                    <h2 class="text-sm font-semibold text-slate-800">{{ __('inventory.items') }}</h2>
+                    @if ($inventoryOptions->isEmpty())
+                        <p class="text-sm text-slate-500">{{ __('inventory.noSellableItems') }}</p>
+                    @else
+                        <div class="flex flex-wrap items-end gap-2">
+                            <div class="min-w-56 flex-1">
+                                <label class="label" for="ims-select">{{ __('inventory.selectItem') }}</label>
+                                <select class="input-field" id="ims-select">
+                                    @foreach ($inventoryOptions as $option)
+                                        <option value="{{ $option['id'] }}">
+                                            {{ $option['name'] }} ({{ $option['itemCode'] }}) — {{ $option['brandName'] }} / {{ $option['typeName'] }} — {{ $option['quantity'] }} {{ __('inventory.inStockShort') }} — {{ \App\Support\Money::formatMoney($option['currentPrice']) }}
+                                        </option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <button type="button" id="add-ims" class="btn-secondary text-sm">{{ __('inventory.addItem') }}</button>
+                        </div>
+                        <p class="text-xs text-slate-500">{{ __('inventory.priceAdjustHint') }}</p>
+                    @endif
+                </section>
             </div>
 
             <aside class="space-y-5">
@@ -147,6 +179,7 @@
 <script>
 (function () {
     var services = @json($serviceOptions);
+    var inventoryItems = @json($inventoryOptions);
     var prefill = @json($prefillLine);
     var maxQty = {{ \App\Support\Sales\Constants::MAX_QTY }};
     var locale = @json($locale);
@@ -184,6 +217,12 @@
 
     function syncPayload() {
         els.lines.value = JSON.stringify(lines.map(function (l) {
+            if (l.isInventory) {
+                if (l.notFullyPaid) {
+                    return { inventoryItemId: l.inventoryItemId, qty: l.qty, unitPrice: String(l.unitPrice), notFullyPaid: true, paidAmount: l.paidAmount || '' };
+                }
+                return { inventoryItemId: l.inventoryItemId, qty: l.qty, unitPrice: String(l.unitPrice), notFullyPaid: false };
+            }
             if (l.notFullyPaid) {
                 return { isCustom: !!l.isCustom, description: l.description, serviceId: l.serviceId, unitPrice: String(l.unitPrice), qty: l.qty, notFullyPaid: true, paidAmount: l.paidAmount || '' };
             }
@@ -208,23 +247,42 @@
                 if (notFullyPaid) {
                     paymentHtml += '<div class="mt-1"><input class="input-field w-28 paid-now" type="number" step="0.01" min="0.01" placeholder="Amount received now" value="' + paidVal + '"></div>';
                 }
+                var priceHtml = line.isInventory
+                    ? '<input class="input-field ims-price-input w-28" type="number" step="0.01" min="0" value="' + money(line.unitPrice) + '">'
+                    : money(line.unitPrice);
                 tr.innerHTML =
                     '<td class="py-2 pr-3 font-medium text-slate-900"></td>' +
-                    '<td class="py-2 pr-3 text-slate-600">' + money(line.unitPrice) + '</td>' +
-                    '<td class="py-2 pr-3"><input class="input-field w-20 qty-input" type="number" min="1" max="' + maxQty + '" value="' + line.qty + '"></td>' +
-                    '<td class="py-2 pr-3 font-medium text-slate-900">' + money(lineTotal) + '</td>' +
+                    '<td class="py-2 pr-3 text-slate-600">' + priceHtml + '</td>' +
+                    '<td class="py-2 pr-3"><input class="input-field w-20 qty-input" type="number" min="1" max="' + (line.isInventory && line.maxQty ? line.maxQty : maxQty) + '" value="' + line.qty + '"></td>' +
+                    '<td class="py-2 pr-3 font-medium text-slate-900 line-total-cell">' + money(lineTotal) + '</td>' +
                     '<td class="py-2 pr-3">' + paymentHtml + '</td>' +
                     '<td class="py-2 text-right"><button type="button" class="text-sm text-red-600 hover:underline">{{ __('common.delete') }}</button></td>';
-                tr.querySelector('td').textContent = line.isCustom ? (line.description || '(custom)') : (line.name || '');
+                tr.querySelector('td').textContent = line.isInventory ? (line.name || '') : (line.isCustom ? (line.description || '(custom)') : (line.name || ''));
                 tr.querySelector('.qty-input').addEventListener('input', function (e) {
                     var v = parseInt(e.target.value, 10);
                     line.qty = isNaN(v) ? e.target.value : v;
                     syncPayload();
                 });
                 tr.querySelector('.qty-input').addEventListener('change', function (e) {
-                    line.qty = Math.max(1, Math.min(maxQty, Number(e.target.value) || 1));
+                    var cap = line.isInventory && line.maxQty ? line.maxQty : maxQty;
+                    line.qty = Math.max(1, Math.min(cap, Number(e.target.value) || 1));
                     renderLines();
                 });
+                var imsPriceInput = tr.querySelector('.ims-price-input');
+                if (imsPriceInput) {
+                    imsPriceInput.addEventListener('input', function (e) {
+                        line.unitPrice = e.target.value;
+                        var lt = Number(line.unitPrice) * Number(line.qty);
+                        var cell = tr.querySelector('.line-total-cell');
+                        if (cell) cell.textContent = money(isNaN(lt) ? 0 : lt);
+                        syncPayload();
+                    });
+                    imsPriceInput.addEventListener('change', function (e) {
+                        var v = parseFloat(e.target.value);
+                        if (!isNaN(v) && v >= 0) line.unitPrice = v.toFixed(2);
+                        renderLines();
+                    });
+                }
                 tr.querySelector('.nfp-check').checked = notFullyPaid;
                 tr.querySelector('.nfp-check').addEventListener('change', function (e) {
                     line.notFullyPaid = e.target.checked;
@@ -356,6 +414,26 @@
 
     els.doctorSelect.addEventListener('change', function () { els.doctorId.value = els.doctorSelect.value; });
 
+    var imsAdd = document.getElementById('add-ims');
+    if (imsAdd) {
+        imsAdd.addEventListener('click', function () {
+            var select = document.getElementById('ims-select');
+            var item = inventoryItems.find(function (i) { return i.id === select.value; });
+            if (!item) return;
+            lines.push({
+                isInventory: true,
+                inventoryItemId: item.id,
+                name: item.name,
+                unitPrice: item.currentPrice,
+                qty: 1,
+                maxQty: item.quantity,
+                notFullyPaid: false,
+                paidAmount: ''
+            });
+            renderLines();
+        });
+    }
+
     document.getElementById('add-custom').addEventListener('click', function() {
         var desc = (document.getElementById('custom-desc').value || '').trim();
         var price = parseFloat(document.getElementById('custom-price').value || '0');
@@ -381,6 +459,10 @@
             var paidInput = tr.querySelector('.paid-now');
             if (paidInput && line.notFullyPaid) {
                 line.paidAmount = paidInput.value;
+            }
+            var priceInput = tr.querySelector('.ims-price-input');
+            if (priceInput && line.isInventory) {
+                line.unitPrice = priceInput.value;
             }
         });
         syncPayload();

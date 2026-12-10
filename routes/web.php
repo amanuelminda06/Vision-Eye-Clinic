@@ -12,6 +12,8 @@ use App\Http\Controllers\DailySummaryController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ErrorController;
 use App\Http\Controllers\FollowUpController;
+use App\Http\Controllers\InventoryAnalyticsController;
+use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\LeaveCalendarController;
 use App\Http\Controllers\LeaveController;
 use App\Http\Controllers\LeaveDecisionController;
@@ -351,6 +353,37 @@ Route::middleware(['auth', 'password.changed', 'role:OWNER'])->group(function ()
     Route::post('/schedule/templates/preview', [ShiftTemplateController::class, 'preview'])->name('schedule.templates.preview');
     Route::post('/schedule/templates/apply', [ShiftTemplateController::class, 'apply'])->name('schedule.templates.apply');
     Route::post('/schedule/templates/copy-last-week', [ShiftTemplateController::class, 'copyLastWeek'])->name('schedule.templates.copy');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Inventory Management System (IMS)
+|--------------------------------------------------------------------------
+|
+| A section of its own, separate from Sales. OWNER + RECEPTION register and
+| edit items and record damage/expiry; analytics and the brand/type/category
+| lists are OWNER-only. The OWNER routes are registered first so
+| `/inventory/analytics` and `/inventory/lists` are not shadowed by
+| `/inventory/{id}`.
+|
+*/
+Route::middleware(['auth', 'password.changed', 'role:OWNER'])->group(function () {
+    Route::get('/inventory/analytics', [InventoryAnalyticsController::class, 'index'])->name('inventory.analytics');
+    Route::get('/inventory/lists', [InventoryController::class, 'lists'])->name('inventory.lists');
+    Route::post('/inventory/lists/brands', [InventoryController::class, 'storeBrand'])->name('inventory.brands.store');
+    Route::post('/inventory/lists/brands/{id}', [InventoryController::class, 'renameBrand'])->name('inventory.brands.rename');
+    Route::post('/inventory/lists/types', [InventoryController::class, 'storeType'])->name('inventory.types.store');
+    Route::post('/inventory/lists/types/{id}', [InventoryController::class, 'renameType'])->name('inventory.types.rename');
+    Route::post('/inventory/lists/categories', [InventoryController::class, 'storeCategory'])->name('inventory.categories.store');
+});
+
+Route::middleware(['auth', 'password.changed', 'role:OWNER,RECEPTION'])->group(function () {
+    Route::get('/inventory', [InventoryController::class, 'index'])->name('inventory.index');
+    Route::get('/inventory/new', [InventoryController::class, 'create'])->name('inventory.create');
+    Route::post('/inventory', [InventoryController::class, 'store'])->name('inventory.store');
+    Route::get('/inventory/{id}/edit', [InventoryController::class, 'edit'])->name('inventory.edit');
+    Route::post('/inventory/{id}', [InventoryController::class, 'update'])->name('inventory.update');
+    Route::post('/inventory/{id}/status', [InventoryController::class, 'setStatus'])->name('inventory.status');
 });
 
 /*

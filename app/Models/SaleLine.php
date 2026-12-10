@@ -21,6 +21,9 @@ class SaleLine extends Model
     protected $fillable = [
         'sale_id',
         'service_id',
+        'inventory_item_id',
+        'inventory_brand_snapshot',
+        'inventory_type_snapshot',
         'service_name_snapshot',
         'qty',
         'unit_price',
@@ -46,5 +49,10 @@ class SaleLine extends Model
     public function service(): BelongsTo
     {
         return $this->belongsTo(Service::class, 'service_id');
+    }
+
+    public function inventoryItem(): BelongsTo
+    {
+        return $this->belongsTo(InventoryItem::class, 'inventory_item_id');
     }
 }

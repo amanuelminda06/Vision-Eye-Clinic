@@ -61,4 +61,8 @@ return [
     'guardianSelf' => 'ታካሚ ራሱን እንደአሳዳጊ መምረጥ አይችልም።',
     'guardianCycle' => 'ይህ አሳዳጊ አገናኝ ወደዚያው ታካሚ አስቀድሞ ተገናኝተሃል።',
     'afterToday' => 'ቀኑ ከዛሬ በኋላ መሆን አይችልም',
+    'itemCodeTaken' => 'ይህ የእቃ መለያ አስቀድሞ ጥቅም ላይ ውሏል።',
+    'insufficientStock' => 'ለዚህ እቃ ያለው የእቃ ቤት መጠን በቂ አይደለም።',
+    'inventoryUnavailable' => 'ይህ እቃ ተበላሽቷል ወይም ጊዜው አልፏል እና ሊሸጥ አይችልም።',
+    'inventoryMissing' => 'ይህ የ IMS እቃ ከአሁን በኋላ የለም።',
 ];

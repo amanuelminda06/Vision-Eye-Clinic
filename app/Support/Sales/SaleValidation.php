@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support\Sales;
 
+use App\Support\Money;
+
 /**
  * Sale + void-reason validation.
  */
@@ -42,51 +44,86 @@ final class SaleValidation
                 continue;
             }
 
-            $isCustom = !empty($line['isCustom']) || (empty($line['serviceId']) && isset($line['description']));
+            $isCustom = ! empty($line['isCustom']) || (empty($line['serviceId']) && isset($line['description']));
+            $isInventory = ! empty($line['inventoryItemId']);
             $qtyRaw = $line['qty'] ?? null;
             $qtyInt = self::toInt($qtyRaw);
 
             if ($qtyInt === null) {
                 $fields['lines'] = 'invalidQuantity';
+
                 continue;
             }
             if ($qtyInt < 1) {
                 $fields['lines'] = 'minQuantity';
+
                 continue;
             }
             if ($qtyInt > Constants::MAX_QTY) {
                 $fields['lines'] = 'tooMany';
+
                 continue;
             }
 
-            $notFullyPaid = !empty($line['notFullyPaid']);
+            $notFullyPaid = ! empty($line['notFullyPaid']);
             $paidAmount = null;
             if ($notFullyPaid) {
                 $paidRaw = $line['paidAmount'] ?? $line['paid'] ?? null;
                 $paidAmount = self::toDecimal($paidRaw);
-                if ($paidAmount === null || (float)$paidAmount <= 0) {
+                if ($paidAmount === null || (float) $paidAmount <= 0) {
                     $fields['lines'] = 'invalidAmount';
+
                     continue;
                 }
                 // Will validate paid < lineTotal after computing line total; for now just > 0
             }
 
-            if ($isCustom) {
+            if ($isInventory) {
+                $inventoryItemId = self::str($line['inventoryItemId'] ?? '');
+                if (mb_strlen($inventoryItemId) < 1 || mb_strlen($inventoryItemId) > 64) {
+                    $fields['lines'] = 'required';
+
+                    continue;
+                }
+                // Optional per-sale price adjustment: validated here, applied
+                // only to this sale's line (the IMS price is never changed).
+                $unitPrice = null;
+                $priceRaw = $line['unitPrice'] ?? null;
+                if ($priceRaw !== null && trim(self::str($priceRaw)) !== '') {
+                    $priceStr = trim(self::str($priceRaw));
+                    if (preg_match('/^\d{1,10}(\.\d{1,2})?$/', $priceStr) !== 1 || ! Money::isMoneyInRange($priceStr)) {
+                        $fields['lines'] = 'invalidPrice';
+
+                        continue;
+                    }
+                    $unitPrice = Money::toDecimalString($priceStr);
+                }
+                $lines[] = [
+                    'inventoryItemId' => $inventoryItemId,
+                    'qty' => $qtyInt,
+                    'unitPrice' => $unitPrice,
+                    'notFullyPaid' => $notFullyPaid,
+                    'paidAmount' => $notFullyPaid ? $paidAmount : null,
+                ];
+            } elseif ($isCustom) {
                 $desc = trim(self::str($line['description'] ?? ''));
                 $priceRaw = $line['unitPrice'] ?? $line['price'] ?? null;
                 if ($desc === '' || mb_strlen($desc) > self::MAX_CUSTOM_DESC) {
                     $fields['lines'] = 'required';
+
                     continue;
                 }
                 $price = self::toDecimal($priceRaw);
-                if ($price === null || (float)$price < 0) {
+                if ($price === null || (float) $price < 0) {
                     $fields['lines'] = 'invalidPrice';
+
                     continue;
                 }
-                $lineTotal = number_format((float)$price * $qtyInt, 2, '.', '');
+                $lineTotal = number_format((float) $price * $qtyInt, 2, '.', '');
                 if ($notFullyPaid) {
-                    if ($paidAmount === null || (float)$paidAmount <= 0 || bccomp($paidAmount, $lineTotal, 2) > 0) {
+                    if ($paidAmount === null || (float) $paidAmount <= 0 || bccomp($paidAmount, $lineTotal, 2) > 0) {
                         $fields['lines'] = 'invalidAmount';
+
                         continue;
                     }
                 }
@@ -103,11 +140,13 @@ final class SaleValidation
                 $serviceIdOk = mb_strlen($serviceId) >= 1 && mb_strlen($serviceId) <= 64;
                 if (! $serviceIdOk) {
                     $fields['lines'] = 'required';
+
                     continue;
                 }
                 if ($notFullyPaid) {
-                    if ($paidAmount === null || (float)$paidAmount <= 0) {
+                    if ($paidAmount === null || (float) $paidAmount <= 0) {
                         $fields['lines'] = 'invalidAmount';
+
                         continue;
                     }
                     // will check paidAmount <= lineTotal in Lines after computing
@@ -168,7 +207,7 @@ final class SaleValidation
 
         $decoded = json_decode($raw, true);
 
-        if (!is_array($decoded)) {
+        if (! is_array($decoded)) {
             return [];
         }
         // Must be a list (indexed array)
@@ -178,6 +217,7 @@ final class SaleValidation
                 return [];
             }
         }
+
         return $decoded;
     }
 
@@ -203,9 +243,16 @@ final class SaleValidation
 
     private static function toDecimal(mixed $value): ?string
     {
-        if (is_int($value)) return number_format($value, 2, '.', '');
-        if (is_float($value)) return number_format($value, 2, '.', '');
-        if (is_string($value) && is_numeric($value)) return number_format((float)$value, 2, '.', '');
+        if (is_int($value)) {
+            return number_format($value, 2, '.', '');
+        }
+        if (is_float($value)) {
+            return number_format($value, 2, '.', '');
+        }
+        if (is_string($value) && is_numeric($value)) {
+            return number_format((float) $value, 2, '.', '');
+        }
+
         return null;
     }
 }

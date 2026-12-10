@@ -255,4 +255,26 @@ final class Roles
     {
         return $role === self::OWNER;
     }
+
+    // -----------------------------------------------------------------------
+    // Inventory Management System (IMS) predicates
+    // -----------------------------------------------------------------------
+
+    /** @var list<string> IMS_ROLES — registering/editing items and selling them. */
+    public const IMS_ROLES = [self::OWNER, self::RECEPTION];
+
+    /** @var list<string> IMS_OWNER_ROLES — analytics and the brand/type/category lists. */
+    public const IMS_OWNER_ROLES = [self::OWNER];
+
+    /** OWNER + RECEPTION register items, record damage/expiry and sell IMS items. */
+    public static function canManageInventory(?string $role): bool
+    {
+        return in_array($role, self::IMS_ROLES, true);
+    }
+
+    /** Only the OWNER sees IMS analytics and manages the brand/type/category lists. */
+    public static function canViewInventoryAnalytics(?string $role): bool
+    {
+        return $role === self::OWNER;
+    }
 }

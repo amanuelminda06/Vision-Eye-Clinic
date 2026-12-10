@@ -37,7 +37,7 @@ class NavTest extends TestCase
     public function test_owner_sees_every_module(): void
     {
         $keys = array_column(Nav::visibleFor(Roles::OWNER), 'key');
-        $this->assertSame(['dashboard', 'pms', 'cdm', 'hrm', 'mms', 'cms', 'audit'], $keys);
+        $this->assertSame(['dashboard', 'pms', 'cdm', 'hrm', 'ims', 'mms', 'cms', 'audit'], $keys);
 
         $hrefs = self::hrefs(Roles::OWNER);
         $this->assertContains('/revenue', $hrefs);
@@ -47,7 +47,9 @@ class NavTest extends TestCase
         $this->assertContains('/clinical', $hrefs);
         $this->assertContains('/messages', $hrefs);
         $this->assertContains('/dashboard/reports', $hrefs);
-        $this->assertCount(22, $hrefs);
+        $this->assertContains('/inventory', $hrefs);
+        $this->assertContains('/inventory/analytics', $hrefs);
+        $this->assertCount(24, $hrefs);
     }
 
     public function test_the_clinical_module_is_owner_and_doctor_only(): void
@@ -74,6 +76,8 @@ class NavTest extends TestCase
 
         $this->assertContains('/patients', $hrefs);
         $this->assertContains('/sales', $hrefs);
+        $this->assertContains('/inventory', $hrefs);
+        $this->assertNotContains('/inventory/analytics', $hrefs);
         $this->assertContains('/appointments', $hrefs);
         $this->assertContains('/messages', $hrefs);
         $this->assertContains('/schedule', $hrefs);

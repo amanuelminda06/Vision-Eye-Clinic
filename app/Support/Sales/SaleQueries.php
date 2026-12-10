@@ -216,12 +216,18 @@ final class SaleQueries
                 'fullName' => $sale->doctor->full_name,
             ],
             'lines' => $sale->lines->map(function (SaleLine $line): array {
-                $paid = (string)$line->paid_amount;
-                $bal = bcsub((string)$line->line_total, $paid, 2);
-                if (bccomp($bal, '0', 2) < 0) $bal = '0.00';
+                $paid = (string) $line->paid_amount;
+                $bal = bcsub((string) $line->line_total, $paid, 2);
+                if (bccomp($bal, '0', 2) < 0) {
+                    $bal = '0.00';
+                }
+
                 return [
                     'id' => $line->id,
                     'serviceId' => $line->service_id,
+                    'inventoryItemId' => $line->inventory_item_id,
+                    'inventoryBrand' => $line->inventory_brand_snapshot,
+                    'inventoryType' => $line->inventory_type_snapshot,
                     'serviceNameSnapshot' => $line->service_name_snapshot,
                     'category' => $line->service?->category ?? '',
                     'receiptLabelEn' => $line->service?->receipt_label_en,
@@ -447,14 +453,16 @@ final class SaleQueries
 
     public static function unpaidLines(): array
     {
-        $lines = \App\Models\SaleLine::query()
-            ->whereHas('sale', fn($q) => $q->where('status', \App\Models\Sale::STATUS_CONFIRMED))
+        $lines = SaleLine::query()
+            ->whereHas('sale', fn ($q) => $q->where('status', Sale::STATUS_CONFIRMED))
             ->with(['sale.patient:id,full_name', 'sale:id,receipt_number,sale_date,patient_id'])
             ->get();
         $out = [];
         foreach ($lines as $l) {
-            $bal = bcsub((string)$l->line_total, (string)$l->paid_amount, 2);
-            if (bccomp($bal, '0', 2) <= 0) continue;
+            $bal = bcsub((string) $l->line_total, (string) $l->paid_amount, 2);
+            if (bccomp($bal, '0', 2) <= 0) {
+                continue;
+            }
             $out[] = [
                 'lineId' => $l->id,
                 'saleId' => $l->sale_id,
@@ -467,21 +475,22 @@ final class SaleQueries
                 'balance' => $bal,
             ];
         }
+
         return $out;
     }
 
     public static function unpaidSummary(): array
     {
-        $lines = \App\Models\SaleLine::query()
-            ->whereHas('sale', fn($q) => $q->where('status', \App\Models\Sale::STATUS_CONFIRMED))
+        $lines = SaleLine::query()
+            ->whereHas('sale', fn ($q) => $q->where('status', Sale::STATUS_CONFIRMED))
             ->with(['sale:id,patient_id'])
             ->get(['sale_id', 'paid_amount', 'line_total']);
 
-        $unpaid = $lines->filter(fn($l) => bccomp((string)$l->line_total, (string)$l->paid_amount, 2) > 0);
+        $unpaid = $lines->filter(fn ($l) => bccomp((string) $l->line_total, (string) $l->paid_amount, 2) > 0);
 
         $totalOwed = '0.00';
         foreach ($unpaid as $l) {
-            $totalOwed = bcadd($totalOwed, bcsub((string)$l->line_total, (string)$l->paid_amount, 2), 2);
+            $totalOwed = bcadd($totalOwed, bcsub((string) $l->line_total, (string) $l->paid_amount, 2), 2);
         }
 
         $patientCount = $unpaid->pluck('sale.patient_id')->filter()->unique()->count();
@@ -489,7 +498,7 @@ final class SaleQueries
         return [
             'unpaidLinesCount' => $unpaid->count(),
             'patientsOwingCount' => $patientCount,
-            'totalOwed' => \App\Support\Money::toDecimalString($totalOwed),
+            'totalOwed' => Money::toDecimalString($totalOwed),
         ];
     }
 }
