@@ -23,6 +23,8 @@ class SettingsController extends Controller
     /** The form keys, in the legacy order. */
     public const SETTING_KEYS = [
         'clinic_name',
+        'clinic_phone',
+        'clinic_address',
         'currency',
         'timezone',
         'working_hours',
@@ -162,6 +164,12 @@ class SettingsController extends Controller
                 }
 
                 return mb_strlen((string) $value) > 100 ? 'tooLong' : null;
+
+            case 'clinic_phone':
+                return mb_strlen((string) $value) > 32 ? 'tooLong' : null;
+
+            case 'clinic_address':
+                return mb_strlen((string) $value) > 200 ? 'tooLong' : null;
 
             case 'currency':
                 if ($value === '') {

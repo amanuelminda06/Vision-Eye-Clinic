@@ -23,4 +23,7 @@ return [
     'deactivateConfirm' => 'Deactivate this staff member? They will not appear in staff lists.',
     'deactivate' => 'Deactivate',
     'reactivate' => 'Reactivate',
+    'signatureSaved' => 'Signature saved.',
+    'signature' => 'Doctor\'s signature',
+    'signatureHint' => 'PNG or JPG, max 1 MB. Only the doctor can upload or replace their own signature.',
 ];

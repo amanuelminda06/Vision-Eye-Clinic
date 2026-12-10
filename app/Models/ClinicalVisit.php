@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * A dated clinical visit (eye clinic). The author may edit their own note
@@ -100,5 +101,10 @@ class ClinicalVisit extends Model
     public function author(): BelongsTo
     {
         return $this->belongsTo(User::class, 'author_id');
+    }
+
+    public function prescriptionForms(): HasMany
+    {
+        return $this->hasMany(PrescriptionForm::class, 'visit_id')->orderByDesc('created_at');
     }
 }

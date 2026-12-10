@@ -82,16 +82,16 @@ return new class extends Migration
     {
         Schema::table('clinical_visits', function (Blueprint $table): void {
             $table->dropColumn([
-                'hpn_yes','hpn_details','dm_yes','dm_details',
-                'va_unaided_od','va_unaided_os',
-                'ar_od_sphere','ar_od_cylinder','ar_od_axis','ar_os_sphere','ar_os_cylinder','ar_os_axis',
-                'lensometer_od_sphere','lensometer_od_cylinder','lensometer_od_axis','lensometer_os_sphere','lensometer_os_cylinder','lensometer_os_axis',
-                'aided_va_od','aided_va_os','pd_mm',
-                'iop_od','iop_os',
-                'ext_lids_od','ext_lids_os','ext_conjunctiva_od','ext_conjunctiva_os','ext_cornea_od','ext_cornea_os','ext_ac_od','ext_ac_os','ext_pupil_od','ext_pupil_os','ext_lens_od','ext_lens_os',
-                'fundus_od','fundus_os',
-                'assessment','add_od','add_os',
-                'rx_od_sphere','rx_od_cylinder','rx_od_axis','rx_os_sphere','rx_os_cylinder','rx_os_axis',
+                'hpn_yes', 'hpn_details', 'dm_yes', 'dm_details',
+                'va_unaided_od', 'va_unaided_os',
+                'ar_od_sphere', 'ar_od_cylinder', 'ar_od_axis', 'ar_os_sphere', 'ar_os_cylinder', 'ar_os_axis',
+                'lensometer_od_sphere', 'lensometer_od_cylinder', 'lensometer_od_axis', 'lensometer_os_sphere', 'lensometer_os_cylinder', 'lensometer_os_axis',
+                'aided_va_od', 'aided_va_os', 'pd_mm',
+                'iop_od', 'iop_os',
+                'ext_lids_od', 'ext_lids_os', 'ext_conjunctiva_od', 'ext_conjunctiva_os', 'ext_cornea_od', 'ext_cornea_os', 'ext_ac_od', 'ext_ac_os', 'ext_pupil_od', 'ext_pupil_os', 'ext_lens_od', 'ext_lens_os',
+                'fundus_od', 'fundus_os',
+                'assessment', 'add_od', 'add_os',
+                'rx_od_sphere', 'rx_od_cylinder', 'rx_od_axis', 'rx_os_sphere', 'rx_os_cylinder', 'rx_os_axis',
                 'rx_drugs',
             ]);
         });

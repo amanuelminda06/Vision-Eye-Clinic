@@ -22,6 +22,7 @@ class ClinicalRecordController extends Controller
     {
         $q = mb_substr(trim((string) $request->query('q', '')), 0, 100);
         $this->logView('list', 'CLINICAL_PATIENT_LIST_VIEW', $request);
+
         return response()->view('clinical.index', [
             'rows' => ClinicalQueries::listPatients($q),
             'q' => $q,
@@ -193,22 +194,23 @@ class ClinicalRecordController extends Controller
     private function visitInput(Request $request): array
     {
         $keys = [
-            'visitDate','chiefComplaint','hpnYes','hpnDetails','dmYes','dmDetails',
-            'vaUnaidedOd','vaUnaidedOs',
-            'arOdSphere','arOdCylinder','arOdAxis','arOsSphere','arOsCylinder','arOsAxis',
-            'lensometerOdSphere','lensometerOdCylinder','lensometerOdAxis','lensometerOsSphere','lensometerOsCylinder','lensometerOsAxis',
-            'aidedVaOd','aidedVaOs','pdMm',
-            'iopOd','iopOs',
-            'extLidsOd','extLidsOs','extConjunctivaOd','extConjunctivaOs','extCorneaOd','extCorneaOs','extAcOd','extAcOs','extPupilOd','extPupilOs','extLensOd','extLensOs',
-            'fundusOd','fundusOs',
-            'assessment','addOd','addOs',
-            'rxOdSphere','rxOdCylinder','rxOdAxis','rxOsSphere','rxOsCylinder','rxOsAxis',
-            'rxDrugs','notes',
+            'visitDate', 'chiefComplaint', 'hpnYes', 'hpnDetails', 'dmYes', 'dmDetails',
+            'vaUnaidedOd', 'vaUnaidedOs',
+            'arOdSphere', 'arOdCylinder', 'arOdAxis', 'arOsSphere', 'arOsCylinder', 'arOsAxis',
+            'lensometerOdSphere', 'lensometerOdCylinder', 'lensometerOdAxis', 'lensometerOsSphere', 'lensometerOsCylinder', 'lensometerOsAxis',
+            'aidedVaOd', 'aidedVaOs', 'pdMm',
+            'iopOd', 'iopOs',
+            'extLidsOd', 'extLidsOs', 'extConjunctivaOd', 'extConjunctivaOs', 'extCorneaOd', 'extCorneaOs', 'extAcOd', 'extAcOs', 'extPupilOd', 'extPupilOs', 'extLensOd', 'extLensOs',
+            'fundusOd', 'fundusOs',
+            'assessment', 'addOd', 'addOs',
+            'rxOdSphere', 'rxOdCylinder', 'rxOdAxis', 'rxOsSphere', 'rxOsCylinder', 'rxOsAxis',
+            'rxDrugs', 'notes',
         ];
         $input = [];
         foreach ($keys as $key) {
             $input[$key] = (string) $request->input($key, '');
         }
+
         return $input;
     }
 

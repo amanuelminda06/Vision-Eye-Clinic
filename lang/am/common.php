@@ -55,6 +55,7 @@ return [
     'noFile' => 'መጀመሪያ ሰነድ ይምርጡ።',
     'idPhotoInvalidType' => 'ID photo must be PNG, JPG or WebP.',
     'idPhotoTooLarge' => 'ID photo must be 2 MB or smaller.',
+    'signatureRequired' => 'ለምን ይጠቀሙ የሚከተሉት ሐኪም ኃላፊነት ያስችሉ አለበት።',
     'patientRequired' => 'ተወን ይምርጡ ወይም ይፍጠርక',
     'fixFields' => 'Fix the highlighted fields.',
 ];

@@ -27,6 +27,7 @@ use App\Http\Controllers\PatientController;
 use App\Http\Controllers\PatientExportController;
 use App\Http\Controllers\PatientImportController;
 use App\Http\Controllers\PatientSickLeaveController;
+use App\Http\Controllers\PrescriptionFormController;
 use App\Http\Controllers\PublicSiteController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\RequestController;
@@ -39,6 +40,7 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftTemplateController;
+use App\Http\Controllers\SignatureController;
 use App\Http\Controllers\SiteContentController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\UploadController;
@@ -98,6 +100,20 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     // below, which stay behind OWNER+RECEPTION.
     Route::get('/staff-photos/{key}', [UploadController::class, 'staffPhoto'])
         ->where('key', '[A-Za-z0-9][A-Za-z0-9._-]*')->name('staff.photo');
+
+    // Staff record (HR). The new form is OWNER-only; the edit form is
+    // reachable by the OWNER (any staff record) or by the doctor for their
+    // own record; the controller enforces it. A doctor uploads / replaces
+    // their own signature here. `new` is registered before `{id}` so the
+    // static route wins.
+    Route::get('/staff/new', [StaffController::class, 'create'])->name('staff.create');
+    Route::get('/staff/{id}', [StaffController::class, 'edit'])->name('staff.edit');
+    Route::post('/staff/{id}/signature', [SignatureController::class, 'store'])->name('staff.signature.store');
+    Route::get('/staff/{id}/signature', [SignatureController::class, 'show'])->name('staff.signature.show');
+
+    // Saved prescription forms: view / print (OWNER, RECEPTION or a doctor).
+    Route::get('/patients/{patient}/prescriptions/{prescription}', [PrescriptionFormController::class, 'show'])
+        ->name('prescriptions.show');
 });
 
 /*
@@ -159,6 +175,7 @@ Route::middleware(['auth', 'password.changed', 'clinical'])->group(function () {
     Route::post('/patients/{id}/clinical/profile', [ClinicalRecordController::class, 'saveProfile'])->name('clinical.profile.save');
     Route::post('/patients/{id}/clinical/visits', [ClinicalRecordController::class, 'storeVisit'])->name('clinical.visits.store');
     Route::post('/patients/{id}/clinical/visits/{visitId}', [ClinicalRecordController::class, 'updateVisit'])->name('clinical.visits.update');
+    Route::post('/patients/{id}/clinical/visits/{visitId}/prescriptions', [PrescriptionFormController::class, 'store'])->name('clinical.prescriptions.store');
 });
 
 /*
@@ -300,9 +317,7 @@ Route::middleware(['auth', 'password.changed', 'role:OWNER'])->group(function ()
     Route::post('/users/{id}/set-password', [UserController::class, 'setPassword'])->name('users.set-password');
 
     Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
-    Route::get('/staff/new', [StaffController::class, 'create'])->name('staff.create');
     Route::post('/staff', [StaffController::class, 'store'])->name('staff.store');
-    Route::get('/staff/{id}', [StaffController::class, 'edit'])->name('staff.edit');
     Route::post('/staff/{id}', [StaffController::class, 'update'])->name('staff.update');
     Route::post('/staff/{id}/status', [StaffController::class, 'setStatus'])->name('staff.status');
 

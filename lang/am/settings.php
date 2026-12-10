@@ -5,6 +5,8 @@
 return [
     'title' => 'ቅድምና',
     'clinicName' => 'የክሊኒክ ስም',
+    'clinicPhone' => 'የክሊኒክ ስልክ',
+    'clinicAddress' => 'የክሊኒክ ድርጅት',
     'currency' => 'ገንዘብ',
     'timezone' => 'የሰዓት ክፍለ ዘመን',
     'workingHours' => 'የሥራ ሰዓት',

@@ -28,9 +28,9 @@ class SeederTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** The 17 settings keys the seed must create. */
+    /** The 21 settings keys the seed must create. */
     private const SETTINGS_KEYS = [
-        'clinic_name', 'currency', 'timezone', 'working_hours',
+        'clinic_name', 'clinic_phone', 'clinic_address', 'currency', 'timezone', 'working_hours',
         'reminder_send_time', 'reminder_send_by_offset_minutes',
         'followup_lead_days', 'recall_months', 'review_link', 'sms_mode',
         'reception_can_send_campaigns', 'campaign_max_recipients',

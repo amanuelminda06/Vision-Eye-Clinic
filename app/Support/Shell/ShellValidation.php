@@ -150,6 +150,11 @@ final class ShellValidation
             $fields['specialty'] = 'tooLong';
         }
 
+        $registration = trim(self::str($values['registration'] ?? ''));
+        if (mb_strlen($registration) > 64) {
+            $fields['registration'] = 'tooLong';
+        }
+
         $phoneRaw = trim(self::str($values['phone'] ?? ''));
         $phone = null;
         if ($phoneRaw !== '') {
@@ -177,6 +182,7 @@ final class ShellValidation
                 'jobTitle' => $jobTitle,
                 'isDoctor' => self::checkbox($values['isDoctor'] ?? false),
                 'specialty' => $specialty === '' ? null : $specialty,
+                'registration' => $registration === '' ? null : $registration,
                 'phone' => $phone,
                 'showOnWebsite' => self::checkbox($values['showOnWebsite'] ?? false),
                 'active' => (string) ($values['active'] ?? 'true') !== 'false',

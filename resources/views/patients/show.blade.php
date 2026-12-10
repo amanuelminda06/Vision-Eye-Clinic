@@ -199,6 +199,24 @@
             </div>
 
             <div class="space-y-5">
+                {{-- Prescription forms saved to this patient's record --}}
+                <div class="card space-y-3 p-4">
+                    <h2 class="text-sm font-semibold text-slate-800">{{ __('prescription.formsForPatient') }}</h2>
+                    @if ($patient->prescriptionForms->isEmpty())
+                        <p class="text-xs text-slate-500">{{ __('prescription.noForms') }}</p>
+                    @else
+                        <ul class="space-y-2 text-sm">
+                            @foreach ($patient->prescriptionForms as $form)
+                                <li class="flex items-center gap-2">
+                                    <span class="text-slate-500">{{ $form->form_type === 'eye_prescription_card' ? __('prescription.eyeCard') : __('prescription.paper') }}</span>
+                                    <span class="text-xs text-slate-400">{{ $form->created_at?->format('Y-m-d') }}</span>
+                                    <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}" class="text-xs font-medium text-orange-700 hover:underline ml-auto">{{ __('common.print') }}</a>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </div>
+
                 {{-- Tags editor --}}
                 <form method="POST" action="{{ route('patients.tags', $patient->id) }}" class="card space-y-3 p-4">
                     @csrf

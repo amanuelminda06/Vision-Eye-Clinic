@@ -349,6 +349,39 @@
                         @endif
                         @if ($visit->assessment)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ass (assessment)</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->assessment }}</p></div>@endif
                         @if ($visit->notes)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Clinical notes</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->notes }}</p></div>@endif
+
+                        {{-- Prescription forms saved under this visit (doctor only) --}}
+                        @if (auth()->user()?->isDoctor())
+                            <div class="mt-3 pt-3 border-t border-slate-200">
+                                <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">{{ __('prescription.title') }}</p>
+                                @if ($visit->prescriptionForms->isNotEmpty())
+                                    <div class="space-y-1 mt-1">
+                                        @foreach ($visit->prescriptionForms as $form)
+                                            <div class="flex items-center gap-2 text-sm">
+                                                <span class="text-slate-500">{{ $form->form_type === 'eye_prescription_card' ? __('prescription.eyeCard') : __('prescription.paper') }}</span>
+                                                <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.print') }}</a>
+                                            </div>
+                                        @endforeach
+                                    </div>
+                                @endif
+                                <form method="POST" action="{{ route('clinical.prescriptions.store', [$patient->id, $visit->id]) }}" class="mt-2 space-y-1">
+                                    @csrf
+                                    <input type="hidden" name="form_type" value="eye_prescription_card">
+                                    <button type="submit" class="btn-primary btn-sm">{{ __('prescription.generateEyeCard') }}</button>
+                                </form>
+                                <form method="POST" action="{{ route('clinical.prescriptions.store', [$patient->id, $visit->id]) }}" class="mt-1 space-y-1">
+                                    @csrf
+                                    <input type="hidden" name="form_type" value="prescription_paper">
+                                    <button type="submit" class="btn-primary btn-sm">{{ __('prescription.generatePaper') }}</button>
+                                </form>
+                                @if ($errors->has('signature'))
+                                    <p role="alert" class="mt-1 text-xs text-red-600">{{ field_error('signature') }}</p>
+                                @endif
+                                @if ($errors->has('form_type'))
+                                    <p role="alert" class="mt-1 text-xs text-red-600">{{ field_error('form_type') }}</p>
+                                @endif
+                            </div>
+                        @endif
                     </article>
                 @endforeach
             @endif

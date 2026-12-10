@@ -12,16 +12,27 @@ use DateTimeImmutable;
 final class ClinicalValidation
 {
     public const MAX_HISTORY_CHARS = 5000;
+
     public const MAX_ALLERGY_CHARS = 2000;
+
     public const MAX_NOTE_CHARS = 5000;
+
     public const MAX_COMPLAINT_CHARS = 2000;
+
     public const MAX_ASSESSMENT_CHARS = 5000;
+
     public const MAX_DETAILS_CHARS = 2000;
+
     public const MAX_RX_DRUGS_CHARS = 5000;
+
     public const MAX_ACUITY_CHARS = 32;
+
     public const MAX_REFRACTION_CHARS = 16;
+
     public const MAX_AXIS_CHARS = 8;
+
     public const MAX_PD_CHARS = 32;
+
     public const MAX_SHORT_CHARS = 255;
 
     /**
@@ -162,8 +173,13 @@ final class ClinicalValidation
     private static function normalizeYesNo(string $v): ?bool
     {
         $v = strtolower(trim($v));
-        if ($v === 'yes' || $v === '1' || $v === 'true') return true;
-        if ($v === 'no' || $v === '0' || $v === 'false') return false;
+        if ($v === 'yes' || $v === '1' || $v === 'true') {
+            return true;
+        }
+        if ($v === 'no' || $v === '0' || $v === 'false') {
+            return false;
+        }
+
         return null;
     }
 
@@ -173,6 +189,7 @@ final class ClinicalValidation
         if (mb_strlen($t, 'UTF-8') > $max) {
             $fields[$field] = 'tooLong';
         }
+
         return $t === '' ? null : $t;
     }
 
@@ -182,6 +199,7 @@ final class ClinicalValidation
             return false;
         }
         $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
         return $date !== false && $date->format('Y-m-d') === $value;
     }
 }

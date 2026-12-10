@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Staff;
 use App\Support\Audit;
+use App\Support\Roles;
 use App\Support\Shell\ShellValidation;
 use App\Support\Storage;
 use Illuminate\Http\RedirectResponse;
@@ -77,6 +78,10 @@ class StaffController extends Controller
     /** GET /staff/new */
     public function create(): Response
     {
+        if (auth()->user()->role !== Roles::OWNER) {
+            return redirect('/403');
+        }
+
         return response()->view('staff.form', [
             'staff' => null,
             'action' => route('staff.store'),
@@ -103,6 +108,7 @@ class StaffController extends Controller
             'job_title' => $values['jobTitle'],
             'is_doctor' => $values['isDoctor'],
             'specialty' => $values['specialty'],
+            'registration' => $values['registration'],
             'phone' => $values['phone'],
             'photo_url' => $photoUrl,
             'show_on_website' => $values['showOnWebsite'],
@@ -126,9 +132,15 @@ class StaffController extends Controller
         return redirect('/staff')->with('status', __('users.updated'));
     }
 
-    /** GET /staff/{id} — the edit form. */
+    /** GET /staff/{id} — the edit form (OWNER, or the doctor for their own record). */
     public function edit(string $id): Response
     {
+        $actor = auth()->user();
+        $allowed = $actor->role === Roles::OWNER || ($actor->isDoctor() && (string) $actor->staff_id === (string) $id);
+        if (! $allowed) {
+            return redirect('/403');
+        }
+
         $staff = Staff::find($id);
 
         if ($staff === null) {
@@ -186,6 +198,7 @@ class StaffController extends Controller
             'job_title' => $values['jobTitle'],
             'is_doctor' => $values['isDoctor'],
             'specialty' => $values['specialty'],
+            'registration' => $values['registration'],
             'phone' => $values['phone'],
             'photo_url' => $photoUrl,
             'show_on_website' => $values['showOnWebsite'],
@@ -199,6 +212,7 @@ class StaffController extends Controller
             'jobTitle' => $values['jobTitle'],
             'isDoctor' => $values['isDoctor'],
             'specialty' => $values['specialty'],
+            'registration' => $values['registration'],
             'phone' => $values['phone'],
             'showOnWebsite' => $values['showOnWebsite'],
             'photoUrl' => $photoUrl,

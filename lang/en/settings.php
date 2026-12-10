@@ -5,6 +5,8 @@
 return [
     'title' => 'Settings',
     'clinicName' => 'Clinic name',
+    'clinicPhone' => 'Clinic phone',
+    'clinicAddress' => 'Clinic address',
     'currency' => 'Currency',
     'timezone' => 'Timezone',
     'workingHours' => 'Working hours',

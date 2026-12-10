@@ -31,7 +31,7 @@ return new class extends Migration
                 DB::statement('ALTER TABLE sale_lines_new RENAME TO sale_lines');
                 DB::statement('CREATE INDEX sale_lines_sale_id_index ON sale_lines (sale_id)');
                 DB::statement('CREATE INDEX sale_lines_service_id_index ON sale_lines (service_id)');
-            } catch (\Throwable $e) {
+            } catch (Throwable $e) {
                 // Fallback: do nothing, tests may fail for custom lines
                 throw $e;
             }

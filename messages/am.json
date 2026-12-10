@@ -63,6 +63,7 @@
         "noFile": "መጀመሪያ ሰነድ ይምርጡ።",
         "idPhotoInvalidType": "ID photo must be PNG, JPG or WebP.",
         "idPhotoTooLarge": "ID photo must be 2 MB or smaller.",
+        "signatureRequired": "ለምን ይጠቀሙ የሚከተሉት ሐኪም ኃላፊነት ያስችሉ አለበት።",
         "patientRequired": "ተወን ይምርጡ ወይም ይፍጠርక",
         "fixFields": "Fix the highlighted fields."
     },
@@ -330,11 +331,28 @@
         "statusUpdated": "የአሳዳጊው ሁኔታ ተስተካክሏል።",
         "deactivateConfirm": "ይህን አሳዳጊ አቦር? በአሳዳጊ ዝርዝር ላይ አይታይም።",
         "deactivate": "አቦር",
-        "reactivate": "አንቂ አድርግ"
+        "reactivate": "አንቂ አድርግ",
+        "signatureSaved": "ኃላፊነት ተረጋገጠ።",
+        "signature": "የሐኪም ኃላፊነት",
+        "signatureHint": "PNG ወይም JPG፣ እስከ 1 MB። ሐኪምውንበት ሲል እንዲሰማር ይችላሉ።"
+    },
+    "prescription": {
+        "clinicNameEn": "Vision Optometry Medium Eye Clinic",
+        "clinicNameAm": "ቪዥን አፕቶሜትሪ መካከለኛ የዓይን ክሊኒክ",
+        "formGenerated": "የመዝገቡ ፍሬዝን ተፈጥሯል።",
+        "title": "የመዝገብ ፍሬዎች",
+        "eyeCard": "የዓይን መዝገብ ክርት",
+        "paper": "የመዝገብ እጅ",
+        "generateEyeCard": "የዓይን ክርት ፍጠር",
+        "generatePaper": "የመዝገብ እጅ ፍጠር",
+        "formsForPatient": "የተደረገው መዝገብ ፍሬዎች",
+        "noForms": "አይደለም ፍሬው ተመዘገበታል።"
     },
     "settings": {
         "title": "ቅድምና",
         "clinicName": "የክሊኒክ ስም",
+        "clinicPhone": "የክሊኒክ ስልክ",
+        "clinicAddress": "የክሊኒክ ድርጅት",
         "currency": "ገንዘብ",
         "timezone": "የሰዓት ክፍለ ዘመን",
         "workingHours": "የሥራ ሰዓት",

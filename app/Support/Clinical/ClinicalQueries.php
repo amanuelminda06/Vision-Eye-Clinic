@@ -64,7 +64,7 @@ final class ClinicalQueries
      */
     public static function listVisits(string $patientId): Collection
     {
-        return ClinicalVisit::with('author:id,name')
+        return ClinicalVisit::with(['author:id,name', 'prescriptionForms'])
             ->where('patient_id', $patientId)
             ->orderByDesc('visit_date')
             ->orderByDesc('created_at')

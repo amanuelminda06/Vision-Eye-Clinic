@@ -23,4 +23,7 @@ return [
     'deactivateConfirm' => 'ይህን አሳዳጊ አቦር? በአሳዳጊ ዝርዝር ላይ አይታይም።',
     'deactivate' => 'አቦር',
     'reactivate' => 'አንቂ አድርግ',
+    'signatureSaved' => 'ኃላፊነት ተረጋገጠ።',
+    'signature' => 'የሐኪም ኃላፊነት',
+    'signatureHint' => 'PNG ወይም JPG፣ እስከ 1 MB። ሐኪምውንበት ሲል እንዲሰማር ይችላሉ።',
 ];

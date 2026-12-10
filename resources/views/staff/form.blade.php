@@ -47,6 +47,11 @@
                     <input class="input-field" id="phone" name="phone" maxlength="32" value="{{ $old('phone', $staff->phone ?? '') }}" placeholder="09… or +251…">
                     @error('phone')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
                 </div>
+                <div>
+                    <label class="label" for="registration">{{ __('staff.registration') }}</label>
+                    <input class="input-field" id="registration" name="registration" maxlength="64" value="{{ $old('registration', $staff->registration ?? '') }}">
+                    @error('registration')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
+                </div>
             </div>
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -77,5 +82,31 @@
                 <a href="{{ route('staff.index') }}" class="btn-secondary">{{ __('common.cancel') }}</a>
             </div>
         </form>
+
+        {{-- Doctor's own signature (HR). Only the doctor linked to this record
+             may upload / replace it; everybody who can open this form may view it. --}}
+        @php
+            $isOwnDoctor = auth()->user()?->isDoctor() && (string) auth()->user()->staff_id === (string) ($staff->id ?? '');
+        @endphp
+        <div class="card space-y-3 p-5">
+            <div>
+                <label class="label">{{ __('staff.signature') }}</label>
+                <p class="mt-1 text-xs text-slate-500">{{ __('staff.signatureHint') }}</p>
+            </div>
+            @if ($staff->signature_url)
+                <div>
+                    <img src="{{ route('staff.signature.show', $staff->id) }}" alt="{{ __('staff.signature') }}"
+                         class="max-w-[260px] max-h-[70px] border border-slate-200 rounded">
+                </div>
+            @endif
+            @if ($isOwnDoctor)
+                <form method="POST" action="{{ route('staff.signature.store', $staff->id) }}" class="space-y-2" enctype="multipart/form-data">
+                    @csrf
+                    <input class="input-field" id="signature" name="signature" type="file" accept="image/png,image/jpeg">
+                    @error('signature')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
+                    <button type="submit" class="btn-primary">{{ __('common.save') }}</button>
+                </form>
+            @endif
+        </div>
     </div>
 @endsection

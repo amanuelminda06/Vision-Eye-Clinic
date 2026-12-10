@@ -40,6 +40,16 @@
                         @error('clinic_name')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
                     </div>
                     <div>
+                        <label class="label text-xs" for="clinic_phone">{{ __('settings.clinicPhone') }}</label>
+                        <input class="input-field text-sm" id="clinic_phone" name="clinic_phone" maxlength="32" value="{{ $value('clinic_phone') }}" placeholder="+251…">
+                        @error('clinic_phone')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label text-xs" for="clinic_address">{{ __('settings.clinicAddress') }}</label>
+                        <input class="input-field text-sm" id="clinic_address" name="clinic_address" maxlength="200" value="{{ $value('clinic_address') }}">
+                        @error('clinic_address')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
                         <label class="label text-xs" for="currency">{{ __('settings.currency') }}</label>
                         <input class="input-field text-sm" id="currency" name="currency" maxlength="10" value="{{ $value('currency', 'ETB') }}">
                         @error('currency')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
