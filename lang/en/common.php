@@ -55,7 +55,6 @@ return [
     'noFile' => 'Choose a file first.',
     'idPhotoInvalidType' => 'ID photo must be PNG, JPG or WebP.',
     'idPhotoTooLarge' => 'ID photo must be 2 MB or smaller.',
-    'signatureRequired' => 'A signature must be uploaded before prescribing.',
     'patientRequired' => 'Choose or create a patient.',
     'fixFields' => 'Fix the highlighted fields.',
 ];

@@ -73,7 +73,7 @@ final class ClinicalQueries
 
     public static function findVisit(string $id): ?ClinicalVisit
     {
-        return ClinicalVisit::with('author:id,name')->find($id);
+        return ClinicalVisit::with(['author:id,name,staff_id', 'author.staff:id,full_name,job_title,registration'])->find($id);
     }
 
     private static function escapeLike(string $value): string

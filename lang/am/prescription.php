@@ -13,4 +13,9 @@ return [
     'generatePaper' => 'የመዝገብ እጅ ፍጠር',
     'formsForPatient' => 'የተደረገው መዝገብ ፍሬዎች',
     'noForms' => 'አይደለም ፍሬው ተመዘገበታል።',
+    'sickLeave' => 'የሕክምና እረፍት ማስረጃ',
+    'printableForms' => 'የሚታተሙ ቅጾች',
+    'printNow' => 'አሁን አትም',
+    'noVisit' => 'እስካሁን ጉብኝት አልተመዘገበም።',
+    'generateSickLeave' => 'የእረፍት ማስረጃ ፍጠር',
 ];

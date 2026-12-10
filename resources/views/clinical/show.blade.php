@@ -312,7 +312,30 @@
                     </div>
                 </div>
 
-                {{-- 9. BUTTON --}}
+                {{-- 9. SICK LEAVE (printed medical certificate) --}}
+                <div class="space-y-3">
+                    <h3 class="text-sm font-semibold text-slate-800 border-b border-slate-200 pb-1">SICK LEAVE / MEDICAL CERTIFICATE</h3>
+                    <p class="text-xs text-slate-500">Optional. When filled in, the visit can print a sick-leave medical certificate for the patient.</p>
+                    <div>
+                        <label class="label" for="sick-leave-reason">Reason for leave</label>
+                        <textarea class="input-field min-h-16" id="sick-leave-reason" name="sickLeaveReason" rows="2" maxlength="2000">{{ old('sickLeaveReason', $editing?->sick_leave_reason ?? '') }}</textarea>
+                        @error('sickLeaveReason')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="label" for="sick-leave-from">Sick leave from</label>
+                            <input class="input-field" id="sick-leave-from" name="sickLeaveFrom" type="date" value="{{ old('sickLeaveFrom', $editing?->sick_leave_from?->format('Y-m-d') ?? '') }}">
+                            @error('sickLeaveFrom')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
+                        </div>
+                        <div>
+                            <label class="label" for="sick-leave-to">Sick leave to</label>
+                            <input class="input-field" id="sick-leave-to" name="sickLeaveTo" type="date" value="{{ old('sickLeaveTo', $editing?->sick_leave_to?->format('Y-m-d') ?? '') }}">
+                            @error('sickLeaveTo')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
+                        </div>
+                    </div>
+                </div>
+
+                {{-- 10. BUTTON --}}
                 <div>
                     <button type="submit" class="btn-primary">Save visit</button>
                 </div>
@@ -349,39 +372,69 @@
                         @endif
                         @if ($visit->assessment)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ass (assessment)</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->assessment }}</p></div>@endif
                         @if ($visit->notes)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Clinical notes</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->notes }}</p></div>@endif
+                        @if ($visit->sick_leave_from || $visit->sick_leave_to || $visit->sick_leave_reason)
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Sick leave</p>
+                                <p class="mt-1 text-sm text-slate-700">
+                                    {{ $visit->sick_leave_from?->format('Y-m-d') ?? '—' }} → {{ $visit->sick_leave_to?->format('Y-m-d') ?? '—' }}
+                                    @if ($visit->sick_leave_reason)
+                                        · {{ $visit->sick_leave_reason }}
+                                    @endif
+                                </p>
+                            </div>
+                        @endif
 
-                        {{-- Prescription forms saved under this visit (doctor only) --}}
-                        @if (auth()->user()?->isDoctor())
-                            <div class="mt-3 pt-3 border-t border-slate-200">
-                                <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">{{ __('prescription.title') }}</p>
+                        {{-- Printable forms for this visit: print-now links for all three,
+                             plus saved copies a doctor may keep on the record. --}}
+                        <div class="mt-3 pt-3 border-t border-slate-200">
+                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">{{ __('prescription.printableForms') }}</p>
+                            <div class="mt-2 flex flex-wrap gap-2">
+                                @foreach ([
+                                    \App\Models\PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => __('prescription.eyeCard'),
+                                    \App\Models\PrescriptionForm::TYPE_PRESCRIPTION_PAPER => __('prescription.paper'),
+                                    \App\Models\PrescriptionForm::TYPE_SICK_LEAVE => __('prescription.sickLeave'),
+                                ] as $type => $label)
+                                    <a href="{{ route('prescriptions.print', ['patient' => $patient->id, 'form' => $type, 'visit' => $visit->id]) }}"
+                                       target="_blank" rel="noopener" class="btn-secondary btn-sm">
+                                        {{ $label }} — {{ __('prescription.printNow') }}
+                                    </a>
+                                @endforeach
+                            </div>
+                            @if (auth()->user()?->isDoctor())
                                 @if ($visit->prescriptionForms->isNotEmpty())
-                                    <div class="space-y-1 mt-1">
+                                    <div class="space-y-1 mt-2">
                                         @foreach ($visit->prescriptionForms as $form)
                                             <div class="flex items-center gap-2 text-sm">
-                                                <span class="text-slate-500">{{ $form->form_type === 'eye_prescription_card' ? __('prescription.eyeCard') : __('prescription.paper') }}</span>
-                                                <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.print') }}</a>
+                                                <span class="text-slate-500">
+                                                    {{ match ($form->form_type) {
+                                                        'eye_prescription_card' => __('prescription.eyeCard'),
+                                                        'sick_leave' => __('prescription.sickLeave'),
+                                                        default => __('prescription.paper'),
+                                                    } }}
+                                                </span>
+                                                <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}?print=1" target="_blank" rel="noopener" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.print') }}</a>
                                             </div>
                                         @endforeach
                                     </div>
                                 @endif
-                                <form method="POST" action="{{ route('clinical.prescriptions.store', [$patient->id, $visit->id]) }}" class="mt-2 space-y-1">
-                                    @csrf
-                                    <input type="hidden" name="form_type" value="eye_prescription_card">
-                                    <button type="submit" class="btn-primary btn-sm">{{ __('prescription.generateEyeCard') }}</button>
-                                </form>
-                                <form method="POST" action="{{ route('clinical.prescriptions.store', [$patient->id, $visit->id]) }}" class="mt-1 space-y-1">
-                                    @csrf
-                                    <input type="hidden" name="form_type" value="prescription_paper">
-                                    <button type="submit" class="btn-primary btn-sm">{{ __('prescription.generatePaper') }}</button>
-                                </form>
-                                @if ($errors->has('signature'))
-                                    <p role="alert" class="mt-1 text-xs text-red-600">{{ field_error('signature') }}</p>
-                                @endif
+                                <div class="mt-2 flex flex-wrap items-start gap-2">
+                                    @foreach ([
+                                        \App\Models\PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => __('prescription.generateEyeCard'),
+                                        \App\Models\PrescriptionForm::TYPE_PRESCRIPTION_PAPER => __('prescription.generatePaper'),
+                                        \App\Models\PrescriptionForm::TYPE_SICK_LEAVE => __('prescription.generateSickLeave'),
+                                    ] as $type => $label)
+                                        <form method="POST" action="{{ route('clinical.prescriptions.store', [$patient->id, $visit->id]) }}">
+                                            @csrf
+                                            <input type="hidden" name="form_type" value="{{ $type }}">
+                                            <button type="submit" class="btn-secondary btn-sm">{{ $label }}</button>
+                                        </form>
+                                    @endforeach
+                                </div>
                                 @if ($errors->has('form_type'))
                                     <p role="alert" class="mt-1 text-xs text-red-600">{{ field_error('form_type') }}</p>
                                 @endif
-                            </div>
-                        @endif
+                            @endif
+                        </div>
                     </article>
                 @endforeach
             @endif

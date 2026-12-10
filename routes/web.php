@@ -40,7 +40,6 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\ServiceController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShiftTemplateController;
-use App\Http\Controllers\SignatureController;
 use App\Http\Controllers\SiteContentController;
 use App\Http\Controllers\StaffController;
 use App\Http\Controllers\UploadController;
@@ -103,13 +102,16 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
 
     // Staff record (HR). The new form is OWNER-only; the edit form is
     // reachable by the OWNER (any staff record) or by the doctor for their
-    // own record; the controller enforces it. A doctor uploads / replaces
-    // their own signature here. `new` is registered before `{id}` so the
-    // static route wins.
+    // own record; the controller enforces it. `new` is registered before
+    // `{id}` so the static route wins.
     Route::get('/staff/new', [StaffController::class, 'create'])->name('staff.create');
     Route::get('/staff/{id}', [StaffController::class, 'edit'])->name('staff.edit');
-    Route::post('/staff/{id}/signature', [SignatureController::class, 'store'])->name('staff.signature.store');
-    Route::get('/staff/{id}/signature', [SignatureController::class, 'show'])->name('staff.signature.show');
+
+    // The three printable patient forms, rendered on demand for whatever
+    // visit is picked (latest by default). OWNER, RECEPTION and doctors may
+    // print; the controller enforces it.
+    Route::get('/patients/{patient}/forms/{form}', [PrescriptionFormController::class, 'print'])
+        ->where('form', '[a-z_]+')->name('prescriptions.print');
 
     // Saved prescription forms: view / print (OWNER, RECEPTION or a doctor).
     Route::get('/patients/{patient}/prescriptions/{prescription}', [PrescriptionFormController::class, 'show'])

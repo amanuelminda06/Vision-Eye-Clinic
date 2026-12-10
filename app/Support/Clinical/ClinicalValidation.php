@@ -35,6 +35,8 @@ final class ClinicalValidation
 
     public const MAX_SHORT_CHARS = 255;
 
+    public const MAX_SICK_LEAVE_CHARS = 2000;
+
     /**
      * @param  array{medicalHistory?: string, allergies?: string}  $raw
      * @return array{fields: array<string, string>, values: array<string, mixed>}
@@ -166,6 +168,31 @@ final class ClinicalValidation
             }
             $values[$col] = $val === '' ? null : $val;
         }
+
+        // Sick leave (printed medical certificate). Both dates are optional;
+        // when given they must be real dates and the period must not be
+        // reversed. The reason is free text.
+        $sickFrom = trim((string) ($raw['sickLeaveFrom'] ?? ''));
+        $sickTo = trim((string) ($raw['sickLeaveTo'] ?? ''));
+
+        if ($sickFrom !== '' && ! self::isValidDate($sickFrom)) {
+            $fields['sickLeaveFrom'] = 'invalidDate';
+        }
+        if ($sickTo !== '' && ! self::isValidDate($sickTo)) {
+            $fields['sickLeaveTo'] = 'invalidDate';
+        }
+        if (! isset($fields['sickLeaveFrom']) && ! isset($fields['sickLeaveTo']) && $sickFrom !== '' && $sickTo !== '' && $sickTo < $sickFrom) {
+            $fields['sickLeaveTo'] = 'beforeStart';
+        }
+
+        $values['sick_leave_from'] = $sickFrom === '' ? null : $sickFrom;
+        $values['sick_leave_to'] = $sickTo === '' ? null : $sickTo;
+        $values['sick_leave_reason'] = self::trimOrNull(
+            $raw['sickLeaveReason'] ?? '',
+            self::MAX_SICK_LEAVE_CHARS,
+            'sickLeaveReason',
+            $fields,
+        );
 
         return ['fields' => $fields, 'values' => $values];
     }

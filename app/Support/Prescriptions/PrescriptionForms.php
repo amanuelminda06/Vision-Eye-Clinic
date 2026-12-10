@@ -5,11 +5,14 @@ declare(strict_types=1);
 namespace App\Support\Prescriptions;
 
 use App\Support\Pdf\PdfWriter;
-use Throwable;
 
 /**
- * Builds the two printable prescription forms (eye prescription card and
- * prescription paper) as self-contained PDF byte strings.
+ * Builds the three printable patient forms (eye prescription card,
+ * prescription paper and sick-leave medical certificate) as self-contained
+ * PDF byte strings.
+ *
+ * Signature lines are deliberately left blank: the doctor or the owner signs
+ * the printed sheet by hand.
  *
  * The content is fixed by the clinic's printed forms: every label, column,
  * checkbox and protractor is placed on an absolute A4 grid. The look is a
@@ -113,7 +116,6 @@ final class PrescriptionForms
 
         $signY = 130.0;
         $this->label($w, 'Sign', self::left(), $signY);
-        $this->signature($w, $d['signatureBytes'] ?? null, self::left() + 62.0, $signY + 4.0, 170.0, 34.0);
         $this->rule($w, self::left() + 62.0, $signY - 3.0, self::left() + 320.0, 0.5, self::FIELD_RULE);
 
         return $w->output();
@@ -267,11 +269,108 @@ final class PrescriptionForms
         $this->field($w, self::left(), 152.0, 'Registration', (string) ($d['prescriberRegistration'] ?? ''), 330.0);
 
         $this->label($w, 'Signature', self::left(), 118.0);
-        $this->signature($w, $d['signatureBytes'] ?? null, self::left() + 104.0, 121.0, 220.0, 26.0);
         $this->rule($w, self::left() + 104.0, 115.0, self::left() + 340.0, 0.5, self::FIELD_RULE);
 
         // Side note, reading up the right edge as on the pad.
         $w->writeRotatedTextAt('see overleaf', self::right() + 9.0, 96.0, 90, 6.6, 'F1');
+
+        return $w->output();
+    }
+
+    // ------------------------------------------------------------------
+    // Form 3 — Sick leave / medical certificate
+    // ------------------------------------------------------------------
+
+    /** Medical certificate for sick leave (single page). */
+    public function sickLeave(array $d): string
+    {
+        $w = PdfWriter::make();
+        $w->embedFont($this->fontPath(), 'NotoSansEthiopic');
+
+        $y = $this->letterhead($w, $d);
+
+        // Title with a short accent rule, as on the other two forms.
+        $w->writeTrackedTextAt('MEDICAL CERTIFICATE', self::cx(), $y, 15.0, 2.6, 'F3', 'center');
+        $y -= 7.0;
+        $this->rule($w, self::cx() - 116.0, $y, self::cx() + 116.0, 0.9, 0.2);
+        $y -= 15.0;
+        $w->writeTrackedTextAt('SICK LEAVE / LEAVE OF ABSENCE', self::cx(), $y, 7.8, 1.5, 'F1', 'center', self::LABEL_GRAY);
+        $y -= 30.0;
+
+        // Issue date and card number.
+        $this->fieldsRow($w, $y, [
+            ['Date', (string) ($d['date'] ?? ''), 1.0],
+            ['Card No', (string) ($d['cardNo'] ?? ''), 1.0],
+        ]);
+        $y -= 36.0;
+
+        $w->writeTextAt('To whom it may concern,', self::left(), $y, 10.4, 'F1');
+        $y -= 22.0;
+
+        // The certification sentence, with the patient's identifying details.
+        $name = trim((string) ($d['name'] ?? '')) ?: '—';
+        $cardNo = trim((string) ($d['cardNo'] ?? '')) ?: '—';
+        $age = trim((string) ($d['age'] ?? '')) ?: '—';
+        $sex = trim((string) ($d['sex'] ?? ''));
+        $like = $sex === '' || $sex === '—' ? '' : ' '.mb_strtolower($sex);
+        $examined = trim((string) ($d['date'] ?? '')) ?: '—';
+
+        $intro = "This is to certify that {$name}, Card No {$cardNo}, a {$age}-year-old{$like} patient, "
+            ."was examined at our clinic on {$examined}.";
+        $y = $this->paragraph($w, $intro, self::left(), $y, self::usable(), 9.8, 14.0);
+        $y -= 18.0;
+
+        // Diagnosis.
+        $this->label($w, 'Diagnosis (ICD Code No.)', self::left(), $y);
+        $y -= 16.0;
+        $y = $this->paragraph($w, (string) ($d['diagnosis'] ?? ''), self::left(), $y, self::usable(), 9.8, 14.0);
+        $this->rule($w, self::left(), $y + 4.0, self::right(), 0.4, 0.78);
+        $y -= 24.0;
+
+        // Reason for the leave.
+        $this->label($w, 'Reason for leave', self::left(), $y);
+        $y -= 16.0;
+        $y = $this->paragraph($w, (string) ($d['sickLeaveReason'] ?? ''), self::left(), $y, self::usable(), 9.8, 14.0);
+        $this->rule($w, self::left(), $y + 4.0, self::right(), 0.4, 0.78);
+        $y -= 26.0;
+
+        // The advised leave period.
+        $this->fieldsRow($w, $y, [
+            ['Sick leave from', (string) ($d['sickLeaveFrom'] ?? ''), 1.0],
+            ['to', (string) ($d['sickLeaveTo'] ?? ''), 1.0],
+            ['Total days', (string) ($d['sickLeaveDays'] ?? ''), 0.65],
+        ]);
+        $y -= 26.0;
+
+        $this->field($w, self::left(), $y, 'May resume duty on', (string) ($d['resumeDate'] ?? ''), 230.0);
+        $y -= 26.0;
+
+        $this->field($w, self::left(), $y, 'Issued on', (string) ($d['date'] ?? ''), 230.0);
+        $y -= 40.0;
+        $this->paragraph(
+            $w,
+            'This certificate is issued at the patient\'s request and may be presented to any authority that requires it.',
+            self::left(),
+            $y,
+            self::usable(),
+            9.4,
+            13.0,
+        );
+
+        // Prescriber's block, anchored near the foot of the page.
+        $this->rule($w, self::left(), 232.0, self::right(), 0.4, 0.78);
+        $this->label($w, 'Certified by', self::left(), 220.0);
+        $this->field($w, self::left(), 196.0, 'Full name', (string) ($d['prescriberName'] ?? ''), 330.0);
+        $this->field($w, self::left(), 174.0, 'Qualification', (string) ($d['prescriberQualification'] ?? ''), 330.0);
+        $this->field($w, self::left(), 152.0, 'Registration', (string) ($d['prescriberRegistration'] ?? ''), 330.0);
+
+        $this->label($w, 'Signature', self::left(), 118.0);
+        $this->rule($w, self::left() + 104.0, 115.0, self::left() + 340.0, 0.5, self::FIELD_RULE);
+
+        // Clinic stamp box, bottom right.
+        $stampX = self::right() - 150.0;
+        $w->rect($stampX, 96.0, 150.0, 110.0, 0.5, 0.60);
+        $w->writeTrackedTextAt('CLINIC STAMP', $stampX + 75.0, 103.0, 6.2, 0.9, 'F1', 'center', 0.55);
 
         return $w->output();
     }
@@ -490,34 +589,49 @@ final class PrescriptionForms
         }
     }
 
-    /** Place the signature image inside a box, keeping its aspect ratio. */
-    private function signature(PdfWriter $w, ?string $bytes, float $x, float $y, float $maxW, float $maxH): void
+    /** Write a wrapped paragraph, mixed Latin/Ethiopic, and return the next baseline. */
+    private function paragraph(PdfWriter $w, string $text, float $x, float $y, float $width, float $size = 9.8, float $lineHeight = 14.0): float
     {
-        if ($bytes === null || $bytes === '') {
-            return;
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        if ($text === '') {
+            return $y;
         }
 
-        try {
-            $name = $w->embedImage($bytes);
-            $size = $w->imageSize($name);
-        } catch (Throwable) {
-            // A signature the decoder cannot read must not fail the whole form.
-            return;
+        $maxChars = max(1, (int) floor($width / (0.55 * $size)));
+        $lines = [];
+        $current = '';
+
+        foreach (preg_split('/\s+/u', $text) ?: [] as $word) {
+            $candidate = $current === '' ? $word : $current.' '.$word;
+
+            if (mb_strlen($candidate) <= $maxChars) {
+                $current = $candidate;
+
+                continue;
+            }
+
+            if ($current !== '') {
+                $lines[] = $current;
+            }
+
+            while (mb_strlen($word) > $maxChars) {
+                $lines[] = mb_substr($word, 0, $maxChars);
+                $word = mb_substr($word, $maxChars);
+            }
+
+            $current = $word;
         }
 
-        if ($size['width'] < 1 || $size['height'] < 1) {
-            return;
+        if ($current !== '') {
+            $lines[] = $current;
         }
 
-        $ratio = $size['width'] / $size['height'];
-        $width = $maxW;
-        $height = $width / $ratio;
-        if ($height > $maxH) {
-            $height = $maxH;
-            $width = $height * $ratio;
+        foreach ($lines as $line) {
+            $w->writeMixedTextAt($line, $x, $y, $size, 'F1');
+            $y -= $lineHeight;
         }
 
-        $w->drawImage($name, $x, $y, $width, $height);
+        return $y;
     }
 
     private function rule(PdfWriter $w, float $x1, float $y, float $x2, float $width, float $gray): void

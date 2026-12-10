@@ -38,10 +38,12 @@ class PrescriptionForm extends Model
 
     public const TYPE_PRESCRIPTION_PAPER = 'prescription_paper';
 
+    public const TYPE_SICK_LEAVE = 'sick_leave';
+
     /** @return list<string> */
     public static function types(): array
     {
-        return [self::TYPE_EYE_PRESCRIPTION_CARD, self::TYPE_PRESCRIPTION_PAPER];
+        return [self::TYPE_EYE_PRESCRIPTION_CARD, self::TYPE_PRESCRIPTION_PAPER, self::TYPE_SICK_LEAVE];
     }
 
     protected function casts(): array

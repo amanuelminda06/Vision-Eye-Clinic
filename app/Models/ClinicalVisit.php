@@ -82,6 +82,10 @@ class ClinicalVisit extends Model
         'rx_drugs',
         // Clinical notes
         'notes',
+        // Sick leave (printed medical certificate)
+        'sick_leave_from',
+        'sick_leave_to',
+        'sick_leave_reason',
     ];
 
     protected function casts(): array
@@ -90,6 +94,8 @@ class ClinicalVisit extends Model
             'visit_date' => 'date',
             'hpn_yes' => 'boolean',
             'dm_yes' => 'boolean',
+            'sick_leave_from' => 'date',
+            'sick_leave_to' => 'date',
         ];
     }
 

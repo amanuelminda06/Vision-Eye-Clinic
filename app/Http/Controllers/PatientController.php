@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Models\ClinicalVisit;
 use App\Models\Patient;
 use App\Models\Tag;
 use App\Support\Appointments\ApptQueries;
@@ -226,6 +227,12 @@ class PatientController extends Controller
 
         $payload = PatientTabs::load($tab, $patient->id);
 
+        // The three printable forms use the latest visit (dated) by default.
+        $latestVisit = ClinicalVisit::where('patient_id', $patient->id)
+            ->orderByDesc('visit_date')
+            ->orderByDesc('created_at')
+            ->first(['id', 'visit_date']);
+
         $sickRows = $sickLeaveEnabled
             ? SickLeaveQueries::listForPatient($patient->id)
             : collect();
@@ -249,6 +256,7 @@ class PatientController extends Controller
             'sickLeaveEnabled' => $sickLeaveEnabled,
             'allergyBanner' => $allergyBanner,
             'canAccessClinical' => $canAccessClinical,
+            'latestVisit' => $latestVisit,
         ]);
     }
 

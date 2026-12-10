@@ -63,7 +63,6 @@
         "noFile": "Choose a file first.",
         "idPhotoInvalidType": "ID photo must be PNG, JPG or WebP.",
         "idPhotoTooLarge": "ID photo must be 2 MB or smaller.",
-        "signatureRequired": "A signature must be uploaded before prescribing.",
         "patientRequired": "Choose or create a patient.",
         "fixFields": "Fix the highlighted fields."
     },
@@ -331,10 +330,7 @@
         "statusUpdated": "Staff status updated.",
         "deactivateConfirm": "Deactivate this staff member? They will not appear in staff lists.",
         "deactivate": "Deactivate",
-        "reactivate": "Reactivate",
-        "signatureSaved": "Signature saved.",
-        "signature": "Doctor's signature",
-        "signatureHint": "PNG or JPG, max 1 MB. Only the doctor can upload or replace their own signature."
+        "reactivate": "Reactivate"
     },
     "prescription": {
         "clinicNameEn": "Vision Optometry Medium Eye Clinic",
@@ -346,7 +342,12 @@
         "generateEyeCard": "Generate eye prescription card",
         "generatePaper": "Generate prescription paper",
         "formsForPatient": "Prescription forms on record",
-        "noForms": "No forms saved yet."
+        "noForms": "No forms saved yet.",
+        "sickLeave": "Sick leave certificate",
+        "printableForms": "Printable forms",
+        "printNow": "Print now",
+        "noVisit": "No visit recorded yet — save a visit before printing.",
+        "generateSickLeave": "Generate sick leave certificate"
     },
     "settings": {
         "title": "Settings",

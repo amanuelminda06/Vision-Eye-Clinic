@@ -40,6 +40,42 @@ final class PdfWriter
     /** @var array<string, array{width: int, height: int, object: int}> */
     private array $embeddedImages = [];
 
+    /**
+     * Helvetica advance widths (1/1000 em), ASCII range. Using the real table
+     * keeps mixed Latin/Ethiopic runs from drifting into each other; the old
+     * flat estimate under-measured uppercase letters badly.
+     *
+     * @var array<string, int>
+     */
+    private const HELVETICA_WIDTHS = [
+        ' ' => 278, '!' => 278, '"' => 355, '#' => 556, '$' => 556, '%' => 889, '&' => 667, "'" => 191,
+        '(' => 333, ')' => 333, '*' => 389, '+' => 584, ',' => 278, '-' => 333, '.' => 278, '/' => 278,
+        ':' => 278, ';' => 278, '<' => 584, '=' => 584, '>' => 584, '?' => 556, '@' => 1015,
+        'A' => 667, 'B' => 667, 'C' => 722, 'D' => 722, 'E' => 667, 'F' => 611, 'G' => 778, 'H' => 722,
+        'I' => 278, 'J' => 500, 'K' => 667, 'L' => 556, 'M' => 833, 'N' => 722, 'O' => 778, 'P' => 667,
+        'Q' => 778, 'R' => 722, 'S' => 667, 'T' => 611, 'U' => 722, 'V' => 667, 'W' => 944, 'X' => 667,
+        'Y' => 667, 'Z' => 611, '[' => 278, '\\' => 278, ']' => 278, '^' => 469, '_' => 556, '`' => 333,
+        'a' => 556, 'b' => 556, 'c' => 500, 'd' => 556, 'e' => 556, 'f' => 278, 'g' => 556, 'h' => 556,
+        'i' => 222, 'j' => 222, 'k' => 500, 'l' => 222, 'm' => 833, 'n' => 556, 'o' => 556, 'p' => 556,
+        'q' => 556, 'r' => 333, 's' => 500, 't' => 278, 'u' => 556, 'v' => 500, 'w' => 722, 'x' => 500,
+        'y' => 500, 'z' => 500, '{' => 334, '|' => 260, '}' => 334, '~' => 584,
+    ];
+
+    /** @var array<string, int> Helvetica-Bold advance widths (1/1000 em), ASCII range. */
+    private const HELVETICA_BOLD_WIDTHS = [
+        ' ' => 278, '!' => 333, '"' => 474, '#' => 556, '$' => 556, '%' => 889, '&' => 722, "'" => 238,
+        '(' => 333, ')' => 333, '*' => 389, '+' => 584, ',' => 278, '-' => 333, '.' => 278, '/' => 278,
+        ':' => 333, ';' => 333, '<' => 584, '=' => 584, '>' => 584, '?' => 611, '@' => 975,
+        'A' => 722, 'B' => 722, 'C' => 722, 'D' => 722, 'E' => 667, 'F' => 611, 'G' => 778, 'H' => 722,
+        'I' => 278, 'J' => 556, 'K' => 722, 'L' => 611, 'M' => 833, 'N' => 722, 'O' => 778, 'P' => 667,
+        'Q' => 778, 'R' => 722, 'S' => 667, 'T' => 611, 'U' => 722, 'V' => 667, 'W' => 944, 'X' => 667,
+        'Y' => 667, 'Z' => 611, '[' => 333, '\\' => 278, ']' => 333, '^' => 584, '_' => 556, '`' => 333,
+        'a' => 556, 'b' => 611, 'c' => 556, 'd' => 611, 'e' => 556, 'f' => 333, 'g' => 611, 'h' => 611,
+        'i' => 278, 'j' => 278, 'k' => 556, 'l' => 278, 'm' => 889, 'n' => 611, 'o' => 611, 'p' => 611,
+        'q' => 611, 'r' => 389, 's' => 556, 't' => 333, 'u' => 611, 'v' => 556, 'w' => 778, 'x' => 556,
+        'y' => 556, 'z' => 500, '{' => 389, '|' => 280, '}' => 389, '~' => 584,
+    ];
+
     private function __construct()
     {
         $this->addPage();
@@ -69,6 +105,18 @@ final class PdfWriter
             'F3' => 0.56 * $size,
             default => 0.52 * $size,
         };
+    }
+
+    /** Advance width of one character for a standard base font. */
+    private static function baseCharWidth(string $char, string $font, float $size): float
+    {
+        if ($font === 'F2') {
+            return 0.6 * $size;
+        }
+
+        $table = $font === 'F3' ? self::HELVETICA_BOLD_WIDTHS : self::HELVETICA_WIDTHS;
+
+        return ($table[$char] ?? 556) / 1000 * $size;
     }
 
     /** Hard-wrap a single logical line to a character budget. */
@@ -383,14 +431,19 @@ final class PdfWriter
         }
     }
 
-    /** Approximate rendered width of $text in points for centering/right-alignment. */
+    /** Rendered width of $text in points for centering/right-alignment. */
     public function textWidth(string $text, float $size, string $font = 'F1'): float
     {
         if (isset($this->embeddedFonts[$font])) {
             return $this->embeddedFonts[$font]['font']->textWidth($text, $size);
         }
 
-        return mb_strlen($text) * self::charWidth($font, $size);
+        $width = 0.0;
+        foreach (mb_str_split($text) as $char) {
+            $width += self::baseCharWidth($char, $font, $size);
+        }
+
+        return $width;
     }
 
     /** Width of $text once $tracking points are added between its characters. */
@@ -481,7 +534,7 @@ final class PdfWriter
         $widths = array_map(
             fn (array $run): float => $run[1]
                 ? $embedded->textWidth($run[0], $size)
-                : mb_strlen($run[0]) * self::charWidth($font, $size),
+                : $this->textWidth($run[0], $size, $font),
             $runs,
         );
         $total = array_sum($widths);

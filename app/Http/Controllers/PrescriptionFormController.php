@@ -21,16 +21,17 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Printable prescription forms saved to a patient's record.
+ * The three printable patient forms: eye prescription card, prescription
+ * paper and sick-leave medical certificate.
  *
- * - Only a doctor (STAFF role linked to a doctor staff row) using their own
- *   login can generate a form, and only when a signature is on file.
- * - The prescriber's name, qualification and registration are snapshotted
- *   from the doctor's staff record.
- * - Each form is saved as a PDF in `stored_files`, bucketed under the visit it
- *   was generated from. Reception (and the OWNER) can view and print it.
- * - Creation, view and print are audited. Forms never reach the public site,
- *   exports, SMS or campaigns.
+ * - Anyone who may see the patient (OWNER, RECEPTION) or the clinical record
+ *   (doctors) can print all three on demand from the patient/clinical pages.
+ * - A doctor can additionally save a PDF copy under the visit; the prescriber
+ *   name, qualification and registration are snapshotted from their staff
+ *   record.
+ * - Signature lines print blank — the doctor or the owner signs by hand.
+ * - Printing, viewing and saving are audited. Forms never reach the public
+ *   site, exports, SMS or campaigns.
  */
 class PrescriptionFormController extends Controller
 {
@@ -43,9 +44,9 @@ class PrescriptionFormController extends Controller
         $patientModel = PatientQueries::find($patient);
         abort_if($patientModel === null, 404);
 
-        $visit = ClinicalQueries::findVisit($visit);
-        abort_if($visit === null, 404);
-        if ((string) $visit->patient_id !== (string) $patientModel->id) {
+        $visitModel = ClinicalQueries::findVisit($visit);
+        abort_if($visitModel === null, 404);
+        if ((string) $visitModel->patient_id !== (string) $patientModel->id) {
             abort(403, 'This visit does not belong to the patient.');
         }
 
@@ -55,27 +56,16 @@ class PrescriptionFormController extends Controller
         }
 
         $staff = $actor->staff;
-        if ($staff === null || $staff->signature_url === null) {
-            return back()->withErrors(['signature' => 'signatureRequired']);
-        }
+        abort_if($staff === null, 403, 'Only a doctor can prescribe.');
 
-        $signatureKey = Storage::keyFromUrl($staff->signature_url);
-        $signatureBytes = $signatureKey !== null ? Storage::get($signatureKey) : null;
-
-        $builder = new PrescriptionForms;
-        $data = $this->formData($patientModel, $visit, $staff, $formType);
-        $data['signatureBytes'] = $signatureBytes;
-
-        $pdf = $formType === PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD
-            ? $builder->eyeCard($data)
-            : $builder->prescriptionPaper($data);
+        $pdf = $this->render($patientModel, $visitModel, $staff, $formType);
 
         $pdfKey = 'prescription-form-'.(string) Str::uuid().'.pdf';
         Storage::put($pdfKey, $pdf);
 
         $form = PrescriptionForm::create([
             'patient_id' => $patientModel->id,
-            'visit_id' => $visit->id,
+            'visit_id' => $visitModel->id,
             'form_type' => $formType,
             'pdf_key' => $pdfKey,
             'prescriber_user_id' => $actor->id,
@@ -96,7 +86,56 @@ class PrescriptionFormController extends Controller
         return back()->with('status', __('prescription.formGenerated'));
     }
 
-    /** GET /patients/{patient}/prescriptions/{prescription} — view / print the saved PDF. */
+    /**
+     * GET /patients/{patient}/forms/{form} — render any of the three forms on
+     * demand and open it for printing. `?visit=` picks a visit; the latest
+     * visit is used by default.
+     */
+    public function print(Request $request, string $patient, string $formType): Response
+    {
+        $actor = $request->user();
+        abort_unless(Roles::canManage($actor->role) || $actor->isDoctor(), 403, 'This action is not allowed for your role.');
+
+        if (! in_array($formType, PrescriptionForm::types(), true)) {
+            abort(404);
+        }
+
+        $patientModel = PatientQueries::find($patient);
+        abort_if($patientModel === null, 404);
+
+        $visitId = (string) $request->query('visit', '');
+        $visit = $visitId !== ''
+            ? ClinicalQueries::findVisit($visitId)
+            : ClinicalVisit::with(['author.staff'])
+                ->where('patient_id', $patientModel->id)
+                ->orderByDesc('visit_date')
+                ->orderByDesc('created_at')
+                ->first();
+
+        if ($visit === null || (string) $visit->patient_id !== (string) $patientModel->id) {
+            abort(404);
+        }
+
+        $pdf = $this->render($patientModel, $visit, $visit->author?->staff, $formType);
+
+        Audit::write(
+            'PrescriptionForm',
+            (string) $visit->id,
+            'PRESCRIPTION_FORM_PRINTED',
+            null,
+            ['formType' => $formType, 'visitId' => (string) $visit->id],
+            ['id' => $actor->id, 'name' => $actor->name],
+        );
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'Content-Length' => (string) strlen($pdf),
+            'Content-Disposition' => 'inline; filename="'.$this->filename($formType).'"',
+        ]);
+    }
+
+    /** GET /patients/{patient}/prescriptions/{prescription} — view / print a saved PDF. */
     public function show(Request $request, string $patient, string $prescription): Response
     {
         $actor = $request->user();
@@ -131,7 +170,7 @@ class PrescriptionFormController extends Controller
             'Content-Type' => 'application/pdf',
             'Cache-Control' => 'private, max-age=300',
             'Content-Length' => (string) strlen($data),
-            'Content-Disposition' => 'inline; filename="prescription-'.$form->form_type.'.pdf"',
+            'Content-Disposition' => 'inline; filename="'.$this->filename($form->form_type).'"',
         ]);
     }
 
@@ -139,10 +178,21 @@ class PrescriptionFormController extends Controller
     // Assembly of the form payload from the visit + patient + staff record.
     // ------------------------------------------------------------------
 
+    private function render(Patient $patient, ClinicalVisit $visit, ?Staff $staff, string $formType): string
+    {
+        $builder = new PrescriptionForms;
+
+        return match ($formType) {
+            PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => $builder->eyeCard($this->formData($patient, $visit, $staff, $formType)),
+            PrescriptionForm::TYPE_SICK_LEAVE => $builder->sickLeave($this->formData($patient, $visit, $staff, $formType)),
+            default => $builder->prescriptionPaper($this->formData($patient, $visit, $staff, $formType)),
+        };
+    }
+
     /**
      * @return array<string, mixed>
      */
-    private function formData(Patient $patient, ClinicalVisit $visit, Staff $staff, string $formType): array
+    private function formData(Patient $patient, ClinicalVisit $visit, ?Staff $staff, string $formType): array
     {
         $sexLabel = match ($patient->sex) {
             'MALE' => 'Male',
@@ -163,10 +213,10 @@ class PrescriptionFormController extends Controller
             'name' => $patient->full_name,
             'age' => $age,
             'sex' => $sexLabel,
-            'prescribedBy' => $staff->full_name,
-            'prescriberName' => $staff->full_name,
-            'prescriberQualification' => $staff->job_title ?? '',
-            'prescriberRegistration' => $staff->registration ?? '',
+            'prescribedBy' => $staff?->full_name ?? '',
+            'prescriberName' => $staff?->full_name ?? '',
+            'prescriberQualification' => $staff?->job_title ?? '',
+            'prescriberRegistration' => $staff?->registration ?? '',
         ];
 
         if ($formType === PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD) {
@@ -185,6 +235,24 @@ class PrescriptionFormController extends Controller
                 'osCloseSph' => $visit->add_os ?? '',
                 'distancePd' => $visit->pd_mm ?? '',
                 'nearPd' => '',
+            ]);
+        }
+
+        if ($formType === PrescriptionForm::TYPE_SICK_LEAVE) {
+            $from = $visit->sick_leave_from;
+            $to = $visit->sick_leave_to;
+            $days = ($from !== null && $to !== null && $to->greaterThanOrEqualTo($from))
+                ? (string) ((int) $from->diffInDays($to) + 1)
+                : '';
+
+            return array_merge($common, [
+                'patientName' => $patient->full_name,
+                'diagnosis' => $visit->assessment ?? '',
+                'sickLeaveFrom' => $from?->format('Y-m-d') ?? '',
+                'sickLeaveTo' => $to?->format('Y-m-d') ?? '',
+                'sickLeaveDays' => $days,
+                'sickLeaveReason' => $visit->sick_leave_reason ?? '',
+                'resumeDate' => $to !== null ? $to->copy()->addDay()->format('Y-m-d') : '',
             ]);
         }
 
@@ -215,5 +283,14 @@ class PrescriptionFormController extends Controller
             'prescriberQualification' => $form->prescriber_qualification,
             'prescriberRegistration' => $form->prescriber_registration,
         ];
+    }
+
+    private function filename(string $formType): string
+    {
+        return match ($formType) {
+            PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => 'eye-prescription-card.pdf',
+            PrescriptionForm::TYPE_SICK_LEAVE => 'sick-leave-certificate.pdf',
+            default => 'prescription-paper.pdf',
+        };
     }
 }

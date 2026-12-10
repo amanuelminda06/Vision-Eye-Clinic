@@ -205,6 +205,7 @@ class ClinicalRecordController extends Controller
             'assessment', 'addOd', 'addOs',
             'rxOdSphere', 'rxOdCylinder', 'rxOdAxis', 'rxOsSphere', 'rxOsCylinder', 'rxOsAxis',
             'rxDrugs', 'notes',
+            'sickLeaveFrom', 'sickLeaveTo', 'sickLeaveReason',
         ];
         $input = [];
         foreach ($keys as $key) {
@@ -278,6 +279,9 @@ class ClinicalRecordController extends Controller
             'rxOsAxis' => $visit->rx_os_axis,
             'rxDrugs' => $visit->rx_drugs,
             'notes' => $visit->notes,
+            'sickLeaveFrom' => $visit->sick_leave_from?->format('Y-m-d'),
+            'sickLeaveTo' => $visit->sick_leave_to?->format('Y-m-d'),
+            'sickLeaveReason' => $visit->sick_leave_reason,
         ];
     }
 

@@ -13,4 +13,9 @@ return [
     'generatePaper' => 'Generate prescription paper',
     'formsForPatient' => 'Prescription forms on record',
     'noForms' => 'No forms saved yet.',
+    'sickLeave' => 'Sick leave certificate',
+    'printableForms' => 'Printable forms',
+    'printNow' => 'Print now',
+    'noVisit' => 'No visit recorded yet — save a visit before printing.',
+    'generateSickLeave' => 'Generate sick leave certificate',
 ];
