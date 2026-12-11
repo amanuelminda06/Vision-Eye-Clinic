@@ -16,9 +16,12 @@ use App\Support\Pdf\PdfWriter;
  *
  * The content is fixed by the clinic's printed forms: every label, column,
  * checkbox and protractor is placed on an absolute A4 grid. The look is a
- * quiet letterhead (Amharic + English clinic name, phones, address), small
- * letterspaced labels, hairline field rules and banded tables. Amharic runs
- * use the embedded Ethiopic font; Latin text uses the standard base fonts.
+ * branded letterhead (clinic logo on a soft brand panel with an eye motif,
+ * Amharic + English clinic name, website, phones and address), small
+ * letterspaced labels, hairline field rules and banded tables, closed by a
+ * branded footer band carrying the physical address, website and phone
+ * numbers on every form. Amharic runs use the embedded Ethiopic font;
+ * Latin text uses the standard base fonts.
  */
 final class PrescriptionForms
 {
@@ -39,6 +42,25 @@ final class PrescriptionForms
     /** Header band fill behind table headings. */
     private const BAND = 0.945;
 
+    /** Brand ramp, mirroring --color-brand-* in resources/css/app.css. */
+    private const BRAND_50 = [1.0, 0.969, 0.937];
+
+    private const BRAND_500 = [0.976, 0.451, 0.086];
+
+    private const BRAND_600 = [0.918, 0.345, 0.047];
+
+    private const BRAND_800 = [0.604, 0.204, 0.071];
+
+    private const BRAND_950 = [0.263, 0.078, 0.027];
+
+    private const WEBSITE = 'https://visioneye.clinic.et';
+
+    /** Used when the clinic_address setting is blank (the public-site address). */
+    private const FALLBACK_ADDRESS = 'Kaliti Farid Building, 2nd floor, Addis Ababa, Ethiopia';
+
+    /** Used when the clinic_phone setting is blank (the seeded clinic numbers). */
+    private const FALLBACK_PHONE = '090 932 3232 / 094 474 6061';
+
     private const LABEL_TRACK = 0.7;
 
     /** The lens-option checkboxes, three columns of four. */
@@ -52,6 +74,11 @@ final class PrescriptionForms
     private function fontPath(): string
     {
         return dirname(__DIR__, 3).'/resources/fonts/noto-sans-ethiopic-subset.ttf';
+    }
+
+    private function logoPath(): string
+    {
+        return dirname(__DIR__, 3).'/public/images/logo.png';
     }
 
     // ------------------------------------------------------------------
@@ -117,6 +144,8 @@ final class PrescriptionForms
         $signY = 130.0;
         $this->label($w, 'Sign', self::left(), $signY);
         $this->rule($w, self::left() + 62.0, $signY - 3.0, self::left() + 320.0, 0.5, self::FIELD_RULE);
+
+        $this->footer($w, $d);
 
         return $w->output();
     }
@@ -274,6 +303,8 @@ final class PrescriptionForms
         // Side note, reading up the right edge as on the pad.
         $w->writeRotatedTextAt('see overleaf', self::right() + 9.0, 96.0, 90, 6.6, 'F1');
 
+        $this->footer($w, $d);
+
         return $w->output();
     }
 
@@ -372,12 +403,21 @@ final class PrescriptionForms
         $w->rect($stampX, 96.0, 150.0, 110.0, 0.5, 0.60);
         $w->writeTrackedTextAt('CLINIC STAMP', $stampX + 75.0, 103.0, 6.2, 0.9, 'F1', 'center', 0.55);
 
+        $this->footer($w, $d);
+
         return $w->output();
     }
 
     /**
      * The treatment grid: a wide treatment column and a price column split
      * into a narrow amount sub-column, with a total row across the bottom.
+     *
+     * Each registered treatment line (drug name, strength, dosage form, dose,
+     * duration and quantity) prints on its own row of the treatment column;
+     * the remaining rows stay blank for the dispenser's handwriting, as on
+     * the pad. Long lines wrap inside their row, and a visit with many lines
+     * shrinks the rows to fit above the prescriber's block instead of
+     * overflowing the page.
      *
      * @return float the bottom edge of the grid
      */
@@ -386,7 +426,7 @@ final class PrescriptionForms
         $headerH = 34.0;
         $amountHeadH = 15.0;
         $rowH = 21.0;
-        $blankRows = 11;
+        $blankRowsOnPad = 11;
         $totalH = 22.0;
 
         $leftW = round($width * 0.655, 2);
@@ -398,8 +438,77 @@ final class PrescriptionForms
         $xAmount = $xPrice + $priceW;
         $xRight = $x + $width;
 
+        // One printed line per registered treatment.
+        $texts = [];
+        $treatments = $d['treatments'] ?? [];
+        if (is_array($treatments)) {
+            foreach ($treatments as $row) {
+                $text = is_array($row) ? $this->treatmentText($row) : trim((string) $row);
+                if ($text !== '') {
+                    $texts[] = $text;
+                }
+            }
+        }
+        if ($texts === [] && ! empty($d['rxDrugs']) && is_string($d['rxDrugs'])) {
+            foreach (preg_split('/\r\n|\r|\n|;/u', $d['rxDrugs']) ?: [] as $entry) {
+                $entry = trim($entry);
+                if ($entry !== '') {
+                    $texts[] = $entry;
+                }
+            }
+        }
+
+        $fontSize = 8.4;
+        $wrapped = array_map(
+            fn (string $text): array => $this->wrapText($text, $leftW - 16.0, $fontSize),
+            $texts,
+        );
+        $rowHeights = array_map(
+            static fn (array $lines): float => max($rowH, count($lines) * 12.0 + 9.0),
+            $wrapped,
+        );
+        $blankRows = max(0, $blankRowsOnPad - count($texts));
+        $blankRowH = $rowH;
+        $bodyH = array_sum($rowHeights) + $blankRows * $blankRowH;
+
+        $padBodyH = $blankRowsOnPad * $rowH;
+        if ($bodyH < $padBodyH) {
+            $extraBlanks = (int) ceil(($padBodyH - $bodyH) / $rowH);
+            $blankRows += $extraBlanks;
+            $bodyH += $extraBlanks * $rowH;
+        }
+
+        // The grid must stop above the prescriber's block (rule at y=232).
+        $availableBodyH = $top - $headerH - $amountHeadH - $totalH - 238.0;
+        if ($bodyH > $availableBodyH && $texts !== []) {
+            $scale = $availableBodyH / $bodyH;
+            $scaledMinRowH = ($rowHeights === [] ? $blankRowH : min($rowHeights)) * $scale;
+
+            if ($scaledMinRowH >= 15.0) {
+                // Shrink every row proportionally; the text keeps its size.
+                $rowHeights = array_map(static fn (float $h): float => $h * $scale, $rowHeights);
+                $blankRowH *= $scale;
+                $bodyH = $availableBodyH;
+            } else {
+                // Many lines: one ellipsized line per row at a smaller size.
+                $fontSize = 7.2;
+                $wrapped = array_map(
+                    fn (string $text): array => [$this->ellipsizeLine($text, $leftW - 16.0, $fontSize)],
+                    $texts,
+                );
+                $bodyRows = max($blankRowsOnPad, count($texts));
+                $blankRowH = min($rowH, $availableBodyH / $bodyRows);
+                $rowHeights = array_fill(0, count($texts), $blankRowH);
+                $blankRows = $bodyRows - count($texts);
+                $bodyH = $blankRowH * $bodyRows;
+                if ($blankRowH < 15.0) {
+                    $fontSize = 6.8;
+                }
+            }
+        }
+
         $bodyTop = $top - $headerH - $amountHeadH;
-        $bodyBottom = $bodyTop - $blankRows * $rowH;
+        $bodyBottom = $bodyTop - $bodyH;
         $bottom = $bodyBottom - $totalH;
 
         // Headings.
@@ -421,12 +530,21 @@ final class PrescriptionForms
         $w->line($xAmount, $top - $headerH, $xAmount, $bodyBottom, 0.5, self::GRID);
         $w->line($xLeft, $bodyBottom, $xRight, $bodyBottom, 0.7, self::GRID);
 
-        for ($i = 1; $i <= $blankRows; $i++) {
-            $lineY = $bodyTop - $i * $rowH;
-            if ($lineY <= $bodyBottom + 0.01) {
-                continue;
+        $allHeights = array_merge($rowHeights, array_fill(0, $blankRows, $blankRowH));
+        $cursor = $bodyTop;
+        foreach ($allHeights as $index => $height) {
+            if (isset($wrapped[$index])) {
+                $lines = $wrapped[$index];
+                $baseline = $cursor - $height / 2.0 + (count($lines) - 1) * 6.0 - $fontSize * 0.35;
+                foreach ($lines as $line) {
+                    $w->writeMixedTextAt($line, $xLeft + 8.0, $baseline, $fontSize, 'F1');
+                    $baseline -= 12.0;
+                }
             }
-            $w->line($xLeft, $lineY, $xRight, $lineY, 0.4, self::GRID);
+            $cursor -= $height;
+            if ($index < count($allHeights) - 1) {
+                $w->line($xLeft, $cursor, $xRight, $cursor, 0.4, self::GRID);
+            }
         }
 
         // Total row.
@@ -437,52 +555,255 @@ final class PrescriptionForms
         return $bottom;
     }
 
+    /**
+     * One treatment line as printed text: "Timolol 0.5% (eye drops) · 1 drop
+     * twice daily · 4 weeks · Qty 1". Empty fields are simply left out.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function treatmentText(array $row): string
+    {
+        $part = static fn (string $key): string => trim((string) ($row[$key] ?? ''));
+
+        $head = trim($part('drugName').' '.$part('strength'));
+        if ($part('dosageForm') !== '') {
+            $head .= ($head === '' ? '' : ' ').'('.$part('dosageForm').')';
+        }
+
+        $quantity = $part('quantity');
+        $parts = array_values(array_filter([
+            $head,
+            $part('dose'),
+            $part('duration'),
+            $quantity === '' ? '' : 'Qty '.$quantity,
+        ], static fn (string $value): bool => $value !== ''));
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * Wrap text to a character budget for the given width, hard-splitting
+     * words that are longer than a whole line. Returns one string per line.
+     *
+     * @return list<string>
+     */
+    private function wrapText(string $text, float $width, float $size): array
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        if ($text === '') {
+            return [];
+        }
+
+        $maxChars = max(1, (int) floor($width / (0.55 * $size)));
+        $lines = [];
+        $current = '';
+
+        foreach (preg_split('/\s+/u', $text) ?: [] as $word) {
+            $candidate = $current === '' ? $word : $current.' '.$word;
+
+            if (mb_strlen($candidate) <= $maxChars) {
+                $current = $candidate;
+
+                continue;
+            }
+
+            if ($current !== '') {
+                $lines[] = $current;
+            }
+
+            while (mb_strlen($word) > $maxChars) {
+                $lines[] = mb_substr($word, 0, $maxChars);
+                $word = mb_substr($word, $maxChars);
+            }
+
+            $current = $word;
+        }
+
+        if ($current !== '') {
+            $lines[] = $current;
+        }
+
+        return $lines;
+    }
+
+    /** Shorten text to a single line that fits the width, marked with "...". */
+    private function ellipsizeLine(string $text, float $width, float $size): string
+    {
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        $maxChars = max(4, (int) floor($width / (0.55 * $size)));
+
+        return mb_strlen($text) <= $maxChars
+            ? $text
+            : rtrim(mb_substr($text, 0, $maxChars - 3)).'...';
+    }
+
     // ------------------------------------------------------------------
     // Shared letterhead + field furniture
     // ------------------------------------------------------------------
 
-    /** Clinic letterhead: Amharic + English name, a double rule, phones and address. */
+    /**
+     * Branded clinic header shared by the three forms: the clinic logo and
+     * an eye motif on a soft brand panel, the Amharic and English names, the
+     * website in brand orange, then the phone numbers and physical address.
+     */
     private function letterhead(PdfWriter $w, array $d): float
     {
-        $y = self::PAGE_H - 54.0;
+        $panelBottom = 742.0;
+        $panelH = 54.0;
 
+        $w->fillRectColor(self::left(), $panelBottom, self::usable(), $panelH, ...self::BRAND_50);
+
+        // Clinic logo at the left of the panel (skipped silently if the
+        // asset is unavailable — a missing logo must never block printing).
+        $logoPath = $this->logoPath();
+        if (is_file($logoPath)) {
+            try {
+                $logo = $w->embedImage((string) file_get_contents($logoPath));
+                $size = $w->imageSize($logo);
+                $logoH = 46.0;
+                $logoW = $logoH * $size['width'] / max(1, $size['height']);
+                $w->drawImage($logo, self::left() + 8.0, $panelBottom + 4.0, $logoW, $logoH);
+            } catch (\Throwable) {
+                // Fall through without a logo.
+            }
+        }
+
+        $textX = self::left() + 92.0;
         $w->writeMixedTextAt(
             (string) ($d['clinicNameAm'] ?? ''),
-            self::cx(),
-            $y,
-            13.5,
+            $textX,
+            779.0,
+            14.5,
             'F1',
-            'center',
         );
-
-        $y -= 22.0;
         $w->writeTrackedTextAt(
             mb_strtoupper((string) ($d['clinicNameEn'] ?? '')),
-            self::cx(),
-            $y,
-            12.4,
-            2.3,
+            $textX,
+            758.0,
+            12.0,
+            2.2,
             'F3',
-            'center',
+        );
+        $w->writeTrackedTextAt(
+            self::WEBSITE,
+            $textX,
+            745.0,
+            7.6,
+            0.8,
+            'F3',
+            'left',
+            0.0,
+            self::BRAND_600,
         );
 
-        $y -= 7.0;
-        $w->line(self::left(), $y, self::right(), $y, 0.9, 0.15);
-        $y -= 13.0;
+        $this->eyeMotif($w, self::right() - 38.0, 769.0);
 
-        $phone = trim((string) ($d['clinicPhone'] ?? ''));
-        $address = trim((string) ($d['clinicAddress'] ?? ''));
-        if ($phone !== '') {
-            $w->writeTextAt($phone, self::left(), $y, 7.8, 'F1');
-        }
-        if ($address !== '') {
-            $w->writeMixedTextAt($address, self::right(), $y, 7.8, 'F1', 'right');
-        }
+        $w->lineColor(self::left(), $panelBottom, self::right(), $panelBottom, 1.6, ...self::BRAND_600);
 
-        $y -= 6.0;
+        $y = $panelBottom - 14.0;
+        $w->writeTextAt($this->clinicPhone($d), self::left(), $y, 7.8, 'F1');
+        $w->writeMixedTextAt($this->clinicAddress($d), self::right(), $y, 7.8, 'F1', 'right');
+
+        $y -= 8.0;
         $w->line(self::left(), $y, self::right(), $y, 0.35, 0.62);
 
-        return $y - 30.0;
+        return $y - 24.0;
+    }
+
+    /**
+     * Branded footer band shared by the three forms: the physical address,
+     * the website and the phone numbers in white on deep brand orange.
+     */
+    private function footer(PdfWriter $w, array $d): void
+    {
+        $bandY = 42.0;
+        $bandH = 36.0;
+
+        $w->fillRectColor(self::left(), $bandY, self::usable(), $bandH, ...self::BRAND_800);
+        $w->fillRectColor(self::left(), $bandY + $bandH, self::usable(), 2.5, ...self::BRAND_500);
+
+        $items = [
+            $this->clinicAddress($d),
+            self::WEBSITE,
+            $this->clinicPhone($d),
+        ];
+        $size = 7.8;
+        $widths = array_map(fn (string $item): float => $w->textWidth($item, $size, 'F1'), $items);
+        $total = array_sum($widths);
+        $minGap = 14.0;
+
+        if ($total + $minGap * 2.0 > self::usable()) {
+            $addressSpace = self::usable() - $widths[1] - $widths[2] - $minGap * 2.0;
+            $items[0] = $this->ellipsizeLine($items[0], max(40.0, $addressSpace), $size);
+            $widths[0] = $w->textWidth($items[0], $size, 'F1');
+            $total = array_sum($widths);
+        }
+
+        $gap = max(8.0, (self::usable() - $total) / max(1, count($items) - 1));
+        $x = self::left();
+        foreach ($items as $index => $item) {
+            if ($index === 0) {
+                // The address may be Ethiopic; the rest are plain Latin.
+                $w->writeMixedTextAt($item, $x, $bandY + 13.0, $size, 'F1', 'left', 1.0);
+            } else {
+                $w->writeTextAt($item, $x, $bandY + 13.0, $size, 'F1', 'left', 1.0);
+            }
+            $x += $widths[$index] + $gap;
+        }
+    }
+
+    /** A simple almond eye with iris, pupil and highlight, in brand tones. */
+    private function eyeMotif(PdfWriter $w, float $cx, float $cy): void
+    {
+        $halfW = 30.0;
+        $halfH = 11.0;
+        $outline = [];
+
+        for ($i = 0; $i <= 24; $i++) {
+            $theta = M_PI - M_PI * $i / 24.0;
+            $outline[] = [$cx + $halfW * cos($theta), $cy + $halfH * sin($theta)];
+        }
+        for ($i = 1; $i < 24; $i++) {
+            $theta = M_PI * $i / 24.0;
+            $outline[] = [$cx + $halfW * cos($theta), $cy - $halfH * sin($theta)];
+        }
+
+        $w->polylineColor($outline, 1.4, ...self::BRAND_600);
+        $w->fillPolygonColor(self::circlePoints($cx, $cy, 7.5), ...self::BRAND_500);
+        $w->fillPolygonColor(self::circlePoints($cx, $cy, 3.0), ...self::BRAND_950);
+        $w->fillPolygonColor(self::circlePoints($cx - 2.5, $cy + 2.5, 1.5), 1.0, 1.0, 1.0);
+    }
+
+    /**
+     * Points around a circle, for filled discs drawn as polygons.
+     *
+     * @return list<array{0: float, 1: float}>
+     */
+    private static function circlePoints(float $cx, float $cy, float $r, int $steps = 28): array
+    {
+        $points = [];
+        for ($i = 0; $i < $steps; $i++) {
+            $theta = 2.0 * M_PI * $i / $steps;
+            $points[] = [$cx + $r * cos($theta), $cy + $r * sin($theta)];
+        }
+
+        return $points;
+    }
+
+    /** Phone numbers for the header/footer, with the seeded numbers as fallback. */
+    private function clinicPhone(array $d): string
+    {
+        $phone = trim((string) ($d['clinicPhone'] ?? ''));
+
+        return $phone !== '' ? $phone : self::FALLBACK_PHONE;
+    }
+
+    /** Physical address for the header/footer, with the public-site address as fallback. */
+    private function clinicAddress(array $d): string
+    {
+        $address = trim((string) ($d['clinicAddress'] ?? ''));
+
+        return $address !== '' ? $address : self::FALLBACK_ADDRESS;
     }
 
     /** A designed field: tiny letterspaced label, value, hairline rule. */
@@ -592,41 +913,7 @@ final class PrescriptionForms
     /** Write a wrapped paragraph, mixed Latin/Ethiopic, and return the next baseline. */
     private function paragraph(PdfWriter $w, string $text, float $x, float $y, float $width, float $size = 9.8, float $lineHeight = 14.0): float
     {
-        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
-        if ($text === '') {
-            return $y;
-        }
-
-        $maxChars = max(1, (int) floor($width / (0.55 * $size)));
-        $lines = [];
-        $current = '';
-
-        foreach (preg_split('/\s+/u', $text) ?: [] as $word) {
-            $candidate = $current === '' ? $word : $current.' '.$word;
-
-            if (mb_strlen($candidate) <= $maxChars) {
-                $current = $candidate;
-
-                continue;
-            }
-
-            if ($current !== '') {
-                $lines[] = $current;
-            }
-
-            while (mb_strlen($word) > $maxChars) {
-                $lines[] = mb_substr($word, 0, $maxChars);
-                $word = mb_substr($word, $maxChars);
-            }
-
-            $current = $word;
-        }
-
-        if ($current !== '') {
-            $lines[] = $current;
-        }
-
-        foreach ($lines as $line) {
+        foreach ($this->wrapText($text, $width, $size) as $line) {
             $w->writeMixedTextAt($line, $x, $y, $size, 'F1');
             $y -= $lineHeight;
         }

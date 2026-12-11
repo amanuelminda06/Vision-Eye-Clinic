@@ -421,6 +421,76 @@ final class PdfWriter
         $this->pages[array_key_last($this->pages)]['lines'][] = implode(' ', $ops);
     }
 
+    /**
+     * Fill a rectangle ($x, $y = bottom-left) with an RGB color (0-1 per
+     * channel); the fill color is reset to black afterwards.
+     */
+    public function fillRectColor(float $x, float $y, float $width, float $height, float $r, float $g, float $b): void
+    {
+        $this->pages[array_key_last($this->pages)]['lines'][] = sprintf(
+            '%.3f %.3f %.3f rg %.2f %.2f %.2f %.2f re f 0.000 0.000 0.000 rg',
+            $r,
+            $g,
+            $b,
+            $x,
+            $y,
+            $width,
+            $height,
+        );
+    }
+
+    /** Draw a straight line in an RGB color; the stroke is reset to black. */
+    public function lineColor(float $x1, float $y1, float $x2, float $y2, float $width, float $r, float $g, float $b): void
+    {
+        $this->pages[array_key_last($this->pages)]['lines'][] = sprintf(
+            '%.3f %.3f %.3f RG %.2f w %.2f %.2f m %.2f %.2f l S 0.000 0.000 0.000 RG',
+            $r,
+            $g,
+            $b,
+            $width,
+            $x1,
+            $y1,
+            $x2,
+            $y2,
+        );
+    }
+
+    /**
+     * Draw a polyline through the given points in an RGB color.
+     *
+     * @param  list<array{0: float, 1: float}>  $points
+     */
+    public function polylineColor(array $points, float $width, float $r, float $g, float $b): void
+    {
+        if (count($points) < 2) {
+            return;
+        }
+        $ops = [sprintf('%.3f %.3f %.3f RG %.2f w', $r, $g, $b, $width)];
+        foreach ($points as $i => [$px, $py]) {
+            $ops[] = sprintf('%.2f %.2f %s', $px, $py, $i === 0 ? 'm' : 'l');
+        }
+        $ops[] = 'S 0.000 0.000 0.000 RG';
+        $this->pages[array_key_last($this->pages)]['lines'][] = implode(' ', $ops);
+    }
+
+    /**
+     * Fill a closed polygon through the given points with an RGB color.
+     *
+     * @param  list<array{0: float, 1: float}>  $points
+     */
+    public function fillPolygonColor(array $points, float $r, float $g, float $b): void
+    {
+        if (count($points) < 3) {
+            return;
+        }
+        $ops = [sprintf('%.3f %.3f %.3f rg', $r, $g, $b)];
+        foreach ($points as $i => [$px, $py]) {
+            $ops[] = sprintf('%.2f %.2f %s', $px, $py, $i === 0 ? 'm' : 'l');
+        }
+        $ops[] = 'h f 0.000 0.000 0.000 rg';
+        $this->pages[array_key_last($this->pages)]['lines'][] = implode(' ', $ops);
+    }
+
     /** Draw an empty checkbox square with its bottom-left corner at ($x, $y). */
     public function checkbox(float $x, float $y, float $size = 9.0, bool $checked = false, float $lineWidth = 0.7, float $gray = 0.0): void
     {
@@ -456,9 +526,12 @@ final class PdfWriter
 
     /**
      * Write letterspaced text (a PDF TJ array) at an absolute position.
-     * $tracking is the extra space in points between characters.
+     * $tracking is the extra space in points between characters. $rgb, when
+     * given, replaces the $gray fill tone with that color (0-1 per channel).
+     *
+     * @param  array{0: float, 1: float, 2: float}|null  $rgb
      */
-    public function writeTrackedTextAt(string $text, float $x, float $y, float $size = 10.0, float $tracking = 1.0, string $font = 'F1', string $align = 'left', float $gray = 0.0): void
+    public function writeTrackedTextAt(string $text, float $x, float $y, float $size = 10.0, float $tracking = 1.0, string $font = 'F1', string $align = 'left', float $gray = 0.0, ?array $rgb = null): void
     {
         if ($text === '') {
             return;
@@ -470,13 +543,17 @@ final class PdfWriter
             default => $x,
         };
 
+        $colorOp = $rgb === null
+            ? sprintf('%.3f g', $gray)
+            : sprintf('%.3f %.3f %.3f rg', (float) ($rgb[0] ?? 0.0), (float) ($rgb[1] ?? 0.0), (float) ($rgb[2] ?? 0.0));
+
         // Character spacing (Tc) keeps the string in one piece, so the text of
         // the finished form stays extractable/searchable.
         $this->pages[array_key_last($this->pages)]['lines'][] = sprintf(
-            'BT /%s %.2f Tf %.3f g %.3f Tc 1 0 0 1 %.2f %.2f Tm %s Tj ET 0 g 0 Tc',
+            'BT /%s %.2f Tf %s %.3f Tc 1 0 0 1 %.2f %.2f Tm %s Tj ET 0 g 0 Tc',
             $font,
             $size,
-            $gray,
+            $colorOp,
             $tracking,
             $startX,
             $y,
@@ -503,11 +580,11 @@ final class PdfWriter
      * the first embedded font, Latin runs the given base font. $x/$y is the
      * start (or the alignment anchor), baseline at $y.
      */
-    public function writeMixedTextAt(string $text, float $x, float $y, float $size = 10.0, string $font = 'F1', string $align = 'left'): void
+    public function writeMixedTextAt(string $text, float $x, float $y, float $size = 10.0, string $font = 'F1', string $align = 'left', float $gray = 0.0): void
     {
         $embeddedName = array_key_first($this->embeddedFonts);
         if ($embeddedName === null) {
-            $this->writeTextAt($text, $x, $y, $size, $font, $align);
+            $this->writeTextAt($text, $x, $y, $size, $font, $align, $gray);
 
             return;
         }
@@ -545,7 +622,7 @@ final class PdfWriter
         };
 
         foreach ($runs as $i => [$runText]) {
-            $this->writeTextAt($runText, $cursor, $y, $size, $runs[$i][1] ? $embeddedName : $font);
+            $this->writeTextAt($runText, $cursor, $y, $size, $runs[$i][1] ? $embeddedName : $font, 'left', $gray);
             $cursor += $widths[$i];
         }
     }

@@ -232,6 +232,143 @@ class ClinicalRecordTest extends TestCase
             ->assertSee('Rendered assessment finding');
     }
 
+    public function test_the_owner_records_treatment_lines_on_a_visit(): void
+    {
+        $owner = $this->owner();
+        $patient = $this->createPatient();
+
+        $this->actingAs($owner)
+            ->post("/patients/{$patient->id}/clinical/visits", [
+                'visitDate' => $this->today(),
+                'treatments' => [
+                    [
+                        'drugName' => 'Timolol',
+                        'strength' => '0.5%',
+                        'dosageForm' => 'eye drops',
+                        'dose' => '1 drop twice daily',
+                        'duration' => '4 weeks',
+                        'quantity' => '1 bottle',
+                    ],
+                    [
+                        'drugName' => 'Amoxicillin',
+                        'strength' => '250mg',
+                        'dosageForm' => 'capsule',
+                        'dose' => '1 capsule three times daily',
+                        'duration' => '5 days',
+                        'quantity' => '15',
+                    ],
+                    // The blank template row the form always submits.
+                    [
+                        'drugName' => '', 'strength' => '', 'dosageForm' => '',
+                        'dose' => '', 'duration' => '', 'quantity' => '',
+                    ],
+                ],
+            ])
+            ->assertRedirect("/patients/{$patient->id}/clinical");
+
+        $visit = ClinicalVisit::sole();
+        $this->assertSame([
+            [
+                'drugName' => 'Timolol',
+                'strength' => '0.5%',
+                'dosageForm' => 'eye drops',
+                'dose' => '1 drop twice daily',
+                'duration' => '4 weeks',
+                'quantity' => '1 bottle',
+            ],
+            [
+                'drugName' => 'Amoxicillin',
+                'strength' => '250mg',
+                'dosageForm' => 'capsule',
+                'dose' => '1 capsule three times daily',
+                'duration' => '5 days',
+                'quantity' => '15',
+            ],
+        ], $visit->treatments);
+
+        $log = AuditLog::where('action', 'CLINICAL_VISIT_CREATED')->sole();
+        $this->assertSame('Timolol', $log->new_json['treatments'][0]['drugName']);
+
+        // The record page shows the lines and offers a fresh row per drug.
+        $this->actingAs($owner)
+            ->get("/patients/{$patient->id}/clinical")
+            ->assertOk()
+            ->assertSee('Timolol')
+            ->assertSee('Amoxicillin')
+            ->assertSee('name="treatments[0][drugName]"', false)
+            ->assertSee('name="treatments[0][quantity]"', false)
+            ->assertSee('id="add-treatment"', false);
+    }
+
+    public function test_a_treatment_line_without_a_drug_name_is_rejected(): void
+    {
+        $owner = $this->owner();
+        $patient = $this->createPatient();
+
+        $this->actingAs($owner)
+            ->post("/patients/{$patient->id}/clinical/visits", [
+                'visitDate' => $this->today(),
+                'treatments' => [
+                    ['drugName' => '', 'dose' => '1 tablet daily'],
+                ],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasErrors('treatments');
+
+        $this->assertSame(0, ClinicalVisit::count());
+
+        // The bounced form repopulates the submitted treatment row.
+        $this->actingAs($owner)
+            ->get("/patients/{$patient->id}/clinical")
+            ->assertOk()
+            ->assertSee('value="1 tablet daily"', false);
+    }
+
+    public function test_editing_a_visit_replaces_its_treatment_lines(): void
+    {
+        $owner = $this->owner();
+        $patient = $this->createPatient();
+
+        $this->actingAs($owner)->post("/patients/{$patient->id}/clinical/visits", [
+            'visitDate' => $this->today(),
+            'treatments' => [
+                ['drugName' => 'Old Drug', 'dose' => 'once daily'],
+            ],
+        ])->assertRedirect();
+
+        $visit = ClinicalVisit::sole();
+
+        $this->actingAs($owner)->post("/patients/{$patient->id}/clinical/visits/{$visit->id}", [
+            'visitDate' => $this->today(),
+            'treatments' => [
+                ['drugName' => 'New Drug', 'quantity' => '2 bottles'],
+            ],
+        ])->assertRedirect();
+
+        $treatments = $visit->fresh()->treatments;
+        $this->assertCount(1, $treatments);
+        $this->assertSame('New Drug', $treatments[0]['drugName']);
+        $this->assertSame('2 bottles', $treatments[0]['quantity']);
+        $this->assertNull($treatments[0]['dose']);
+    }
+
+    public function test_a_legacy_rx_drugs_entry_prefills_the_first_treatment_rows(): void
+    {
+        $owner = $this->owner();
+        $patient = $this->createPatient();
+        $visit = ClinicalVisit::factory()->create([
+            'patient_id' => $patient->id,
+            'author_id' => $owner->id,
+            'rx_drugs' => "Legacy Drug One\nLegacy Drug Two",
+        ]);
+
+        $this->actingAs($owner)
+            ->get("/patients/{$patient->id}/clinical?edit={$visit->id}#visit-form")
+            ->assertOk()
+            ->assertSee('value="Legacy Drug One"', false)
+            ->assertSee('value="Legacy Drug Two"', false);
+    }
+
     public function test_clinical_data_never_appears_in_the_patient_export(): void
     {
         $owner = $this->owner();

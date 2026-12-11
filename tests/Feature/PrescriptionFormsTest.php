@@ -329,6 +329,136 @@ class PrescriptionFormsTest extends TestCase
             ->assertNotFound();
     }
 
+    /** Treatment lines print on the prescription paper, one row per line. */
+    public function test_treatment_lines_print_on_their_own_prescription_rows(): void
+    {
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient, [
+            'treatments' => [
+                [
+                    'drugName' => 'Timolol',
+                    'strength' => '0.5%',
+                    'dosageForm' => 'eye drops',
+                    'dose' => '1 drop twice daily',
+                    'duration' => '4 weeks',
+                    'quantity' => '1 bottle',
+                ],
+                [
+                    'drugName' => 'Amoxicillin',
+                    'strength' => '250mg',
+                    'dosageForm' => 'capsule',
+                    'dose' => '1 capsule three times daily',
+                    'duration' => '5 days',
+                    'quantity' => '15',
+                ],
+            ],
+        ]);
+
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+        $response = $this->actingAs($reception)
+            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
+            ->assertOk();
+
+        $pdf = (string) $response->getContent();
+        $lines = $this->pdfTextLines($pdf);
+        $printed = implode("\n", $lines);
+        $this->assertStringContainsString('Treatment given', $printed);
+        $this->assertStringContainsString('Timolol 0.5% (eye drops)', $printed);
+        $this->assertStringContainsString('1 drop twice daily', $printed);
+        $this->assertStringContainsString('4 weeks', $printed);
+        $this->assertStringContainsString('Qty 1 bottle', $printed);
+        $this->assertStringContainsString('Amoxicillin 250mg (capsule)', $printed);
+        $this->assertStringContainsString('1 capsule three times daily', $printed);
+        $this->assertStringContainsString('Qty 15', $printed);
+
+        // Each treatment sits on its own row: same column, different heights.
+        $positions = [];
+        foreach (['Timolol', 'Amoxicillin'] as $drug) {
+            $at = strpos($pdf, $drug);
+            $this->assertNotFalse($at, "Drug {$drug} not printed");
+            preg_match_all('/1 0 0 1 ([\d.]+) ([\d.]+) Tm/', substr($pdf, 0, $at), $matches);
+            $this->assertNotEmpty($matches[1]);
+            $positions[] = [(float) end($matches[1]), (float) end($matches[2])];
+        }
+        $this->assertEqualsWithDelta($positions[0][0], $positions[1][0], 0.01);
+        $this->assertNotSame($positions[0][1], $positions[1][1]);
+    }
+
+    /**
+     * Rebuild printed text lines from the PDF content stream: mixed-script
+     * writing emits one operator per word, so lines are regrouped by their
+     * baseline (y) and ordered by x.
+     *
+     * @return list<string>
+     */
+    private function pdfTextLines(string $pdf): array
+    {
+        preg_match_all("/1 0 0 1 ([\\d.]+) ([\\d.]+) Tm \\(((?:\\\\.|[^()\\\\])*)\) Tj/", $pdf, $matches, PREG_SET_ORDER);
+
+        $byBaseline = [];
+        foreach ($matches as $match) {
+            $text = stripcslashes($match[3]);
+            if (trim($text) === '') {
+                continue;
+            }
+            $byBaseline[$match[2]][] = [(float) $match[1], $text];
+        }
+
+        $lines = [];
+        foreach ($byBaseline as $ops) {
+            usort($ops, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
+            $lines[] = trim((string) preg_replace('/\s+/', ' ', implode(' ', array_column($ops, 1))));
+        }
+
+        return $lines;
+    }
+
+    public function test_legacy_rx_drugs_print_as_prescription_rows(): void
+    {
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient, [
+            'rx_drugs' => "Legacy Drug One\nLegacy Drug Two",
+        ]);
+
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+        $response = $this->actingAs($reception)
+            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
+            ->assertOk();
+
+        $printed = implode("\n", $this->pdfTextLines((string) $response->getContent()));
+        $this->assertStringContainsString('Legacy Drug One', $printed);
+        $this->assertStringContainsString('Legacy Drug Two', $printed);
+    }
+
+    public function test_many_treatment_lines_still_fit_the_prescription_paper(): void
+    {
+        $treatments = [];
+        for ($i = 1; $i <= 15; $i++) {
+            $treatments[] = [
+                'drugName' => 'Drug'.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
+                'strength' => '10mg',
+                'dosageForm' => 'tablet',
+                'dose' => '1 tablet daily',
+                'duration' => '7 days',
+                'quantity' => '7',
+            ];
+        }
+
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient, ['treatments' => $treatments]);
+
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+        $response = $this->actingAs($reception)
+            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
+            ->assertOk();
+
+        $pdf = (string) $response->getContent();
+        $this->assertStringStartsWith('%PDF-1.4', $pdf);
+        $this->assertStringContainsString('Drug01', $pdf);
+        $this->assertStringContainsString('Drug15', $pdf);
+        $this->assertStringContainsString('TOTAL', $pdf);
+    }
+
     /** The generated PDF is a real document containing the form fields. */
     public function test_the_generated_pdf_is_valid_and_labeled(): void
     {

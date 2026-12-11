@@ -302,9 +302,24 @@
                             </div>
                         </div>
                     </div>
-                    <div>
-                        <label class="label" for="rx-drugs">Rx drugs</label>
-                        <textarea class="input-field min-h-16" id="rx-drugs" name="rxDrugs" rows="2" maxlength="5000">{{ old('rxDrugs', $editing?->rx_drugs ?? '') }}</textarea>
+                    {{-- Treatment given: repeatable lines, one per medicine; each prints on its own prescription row. --}}
+                    <div class="space-y-3">
+                        <div>
+                            <span class="label">{{ __('clinical.treatmentGiven') }}</span>
+                            <p class="mt-1 text-xs text-slate-500">{{ __('clinical.treatmentHint') }}</p>
+                        </div>
+                        <div id="treatment-lines" class="space-y-3">
+                            @foreach ($treatmentRows as $treatmentIndex => $treatmentRow)
+                                @include('clinical.partials.treatment-row', ['index' => $treatmentIndex, 'treatmentRow' => $treatmentRow])
+                            @endforeach
+                        </div>
+                        @error('treatments')
+                            <p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>
+                        @enderror
+                        <button type="button" id="add-treatment" class="btn-secondary text-sm">+ {{ __('clinical.addTreatment') }}</button>
+                        <template id="treatment-row-template">
+                            @include('clinical.partials.treatment-row', ['index' => '__INDEX__', 'treatmentRow' => array_fill_keys(array_keys(\App\Support\Clinical\ClinicalValidation::TREATMENT_FIELDS), '')])
+                        </template>
                     </div>
                     <div>
                         <label class="label" for="notes">Clinical notes</label>
@@ -352,25 +367,46 @@
                 <div class="card p-5 text-sm text-slate-500">{{ __('clinical.noVisits') }}</div>
             @else
                 @foreach ($visits as $visit)
-                    <article id="visit-{{ $visit->id }}" class="card space-y-2 p-5">
-                        <div class="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                                <h3 class="text-sm font-semibold text-slate-800">{{ ClinicTime::formatInTz($visit->visit_date, $timezone, ['dateStyle' => 'medium']) }}</h3>
-                                <p class="mt-1 text-xs text-slate-500">{{ __('clinical.author') }}: {{ $visit->author?->name ?? '—' }} · {{ ClinicTime::formatInTz($visit->created_at, $timezone) }}</p>
-                            </div>
+                    <article id="visit-{{ $visit->id }}" class="card p-5">
+                        <details class="group visit-details">
+                            <summary class="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">
+                                <div class="flex items-start gap-2">
+                                    <span class="mt-0.5 text-sm text-orange-700 transition-transform group-open:rotate-180" aria-hidden="true">▼</span>
+                                    <div>
+                                        <h3 class="text-sm font-semibold text-slate-800">{{ ClinicTime::formatInTz($visit->visit_date, $timezone, ['dateStyle' => 'medium']) }}</h3>
+                                        <p class="mt-1 text-xs text-slate-500">{{ __('clinical.author') }}: {{ $visit->author?->name ?? '—' }} · {{ ClinicTime::formatInTz($visit->created_at, $timezone) }}</p>
+                                    </div>
+                                </div>
                             <div class="flex items-center gap-2">
                                 @if ($visit->can_edit)
                                     <a href="{{ route('clinical.show', $patient->id) }}?edit={{ $visit->id }}#visit-form" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.edit') }}</a>
                                 @else
                                     <span class="text-xs text-slate-400">{{ $visit->lock_reason === VisitEditPolicy::DAY_PASSED ? __('clinical.lockedDayPassed') : __('clinical.lockedNotAuthor') }}</span>
                                 @endif
-                            </div>
-                        </div>
+                                </div>
+                            </summary>
+                            <div class="mt-3 space-y-2">
                         @if ($visit->chief_complaint)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Chief complaint (C/C)</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->chief_complaint }}</p></div>@endif
                         @if ($visit->hpn_yes !== null || $visit->dm_yes !== null)
                             <div class="text-sm text-slate-700"><span class="font-medium">Hx HPN:</span> {{ $visit->hpn_yes === null ? '—' : ($visit->hpn_yes ? 'yes' : 'no') }}@if($visit->hpn_yes && $visit->hpn_details) ({{ $visit->hpn_details }})@endif; <span class="font-medium">Hx DM:</span> {{ $visit->dm_yes === null ? '—' : ($visit->dm_yes ? 'yes' : 'no') }}@if($visit->dm_yes && $visit->dm_details) ({{ $visit->dm_details }})@endif</div>
                         @endif
                         @if ($visit->assessment)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Ass (assessment)</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->assessment }}</p></div>@endif
+                        @if (! empty($visit->treatments))
+                            <div>
+                                <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">{{ __('clinical.treatmentGiven') }}</p>
+                                <ul class="mt-1 list-disc space-y-0.5 pl-5 text-sm text-slate-700">
+                                    @foreach ($visit->treatments as $treatment)
+                                        @php
+                                            $treatmentHead = trim(trim((string) ($treatment['drugName'] ?? '')).' '.trim((string) ($treatment['strength'] ?? '')).(! empty($treatment['dosageForm']) ? ' ('.trim((string) $treatment['dosageForm']).')' : ''));
+                                            $treatmentParts = array_values(array_filter([$treatmentHead, $treatment['dose'] ?? null, $treatment['duration'] ?? null, ! empty($treatment['quantity']) ? __('clinical.quantity').': '.$treatment['quantity'] : null], static fn ($part): bool => $part !== null && trim((string) $part) !== ''));
+                                        @endphp
+                                        <li>{{ implode(' · ', $treatmentParts) }}</li>
+                                    @endforeach
+                                </ul>
+                            </div>
+                        @elseif ($visit->rx_drugs)
+                            <div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">{{ __('clinical.rxDrugs') }}</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->rx_drugs }}</p></div>
+                        @endif
                         @if ($visit->notes)<div><p class="text-xs font-semibold uppercase tracking-wide text-slate-400">Clinical notes</p><p class="mt-1 whitespace-pre-wrap text-sm text-slate-700">{{ $visit->notes }}</p></div>@endif
                         @if ($visit->sick_leave_from || $visit->sick_leave_to || $visit->sick_leave_reason)
                             <div>
@@ -434,10 +470,80 @@
                                     <p role="alert" class="mt-1 text-xs text-red-600">{{ field_error('form_type') }}</p>
                                 @endif
                             @endif
-                        </div>
+                            </div>
+                            </div>
+                        </details>
                     </article>
                 @endforeach
             @endif
         </div>
     </div>
 @endsection
+
+@push('scripts')
+<script>
+(function () {
+    var container = document.getElementById('treatment-lines');
+    var addButton = document.getElementById('add-treatment');
+    var template = document.getElementById('treatment-row-template');
+    if (!container || !addButton || !template) {
+        return;
+    }
+
+    function rows() {
+        return Array.from(container.querySelectorAll('[data-treatment-row]'));
+    }
+
+    function reindex() {
+        rows().forEach(function (row, i) {
+            row.querySelectorAll('[name]').forEach(function (input) {
+                input.name = input.name.replace(/treatments\[\d+\]/, 'treatments[' + i + ']');
+            });
+            row.querySelectorAll('[id]').forEach(function (input) {
+                input.id = input.id.replace(/treatment-\d+-/, 'treatment-' + i + '-');
+            });
+            row.querySelectorAll('label[for]').forEach(function (label) {
+                label.htmlFor = label.htmlFor.replace(/treatment-\d+-/, 'treatment-' + i + '-');
+            });
+        });
+    }
+
+    function bindRemove(row) {
+        var button = row.querySelector('[data-remove-treatment]');
+        if (!button) {
+            return;
+        }
+        button.addEventListener('click', function () {
+            if (rows().length <= 1) {
+                row.querySelectorAll('input').forEach(function (input) { input.value = ''; });
+                return;
+            }
+            row.remove();
+            reindex();
+        });
+    }
+
+    rows().forEach(bindRemove);
+
+    addButton.addEventListener('click', function () {
+        var clone = template.content.firstElementChild.cloneNode(true);
+        var index = rows().length;
+        clone.querySelectorAll('[name]').forEach(function (input) {
+            input.name = input.name.replace('__INDEX__', String(index));
+        });
+        clone.querySelectorAll('[id]').forEach(function (input) {
+            input.id = input.id.replace('__INDEX__', String(index));
+        });
+        clone.querySelectorAll('label[for]').forEach(function (label) {
+            label.htmlFor = label.htmlFor.replace('__INDEX__', String(index));
+        });
+        container.appendChild(clone);
+        bindRemove(clone);
+        var first = clone.querySelector('input[name$="[drugName]"]');
+        if (first) {
+            first.focus();
+        }
+    });
+})();
+</script>
+@endpush

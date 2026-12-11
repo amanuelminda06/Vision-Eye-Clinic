@@ -80,6 +80,8 @@ class ClinicalVisit extends Model
         'rx_os_cylinder',
         'rx_os_axis',
         'rx_drugs',
+        // Treatment given, one line per medicine (see migration for shape)
+        'treatments',
         // Clinical notes
         'notes',
         // Sick leave (printed medical certificate)
@@ -96,6 +98,7 @@ class ClinicalVisit extends Model
             'dm_yes' => 'boolean',
             'sick_leave_from' => 'date',
             'sick_leave_to' => 'date',
+            'treatments' => 'array',
         ];
     }
 

@@ -10,6 +10,7 @@ use App\Models\PrescriptionForm;
 use App\Models\Staff;
 use App\Support\Audit;
 use App\Support\Clinical\ClinicalQueries;
+use App\Support\Clinical\ClinicalValidation;
 use App\Support\Patients\PatientQueries;
 use App\Support\Prescriptions\PrescriptionForms;
 use App\Support\Roles;
@@ -267,7 +268,54 @@ class PrescriptionFormController extends Controller
             'kebele' => '',
             'houseNo' => '',
             'diagnosis' => $visit->assessment ?? '',
+            'treatments' => $this->treatmentLines($visit),
         ]);
+    }
+
+    /**
+     * The visit's treatment lines for the prescription paper, one entry per
+     * printed row. Visits recorded before structured lines existed fall back
+     * to their free-text Rx drugs, split one line per entry.
+     *
+     * @return list<array<string, string>>
+     */
+    private function treatmentLines(ClinicalVisit $visit): array
+    {
+        $blank = array_fill_keys(array_keys(ClinicalValidation::TREATMENT_FIELDS), '');
+
+        if (is_array($visit->treatments) && $visit->treatments !== []) {
+            $lines = [];
+            foreach ($visit->treatments as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                $line = array_map(
+                    static fn (mixed $v): string => is_scalar($v) ? trim((string) $v) : '',
+                    array_merge($blank, array_intersect_key($row, $blank)),
+                );
+                if (implode('', $line) !== '') {
+                    $lines[] = $line;
+                }
+            }
+
+            if ($lines !== []) {
+                return $lines;
+            }
+        }
+
+        if (trim((string) $visit->rx_drugs) !== '') {
+            $lines = [];
+            foreach (preg_split('/\r\n|\r|\n|;/u', (string) $visit->rx_drugs) ?: [] as $entry) {
+                $entry = trim($entry);
+                if ($entry !== '') {
+                    $lines[] = array_merge($blank, ['drugName' => $entry]);
+                }
+            }
+
+            return $lines;
+        }
+
+        return [];
     }
 
     /**

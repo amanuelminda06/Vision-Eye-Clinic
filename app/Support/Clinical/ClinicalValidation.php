@@ -37,6 +37,36 @@ final class ClinicalValidation
 
     public const MAX_SICK_LEAVE_CHARS = 2000;
 
+    /** Treatment lines per visit (one printed row each on the prescription paper). */
+    public const MAX_TREATMENT_LINES = 20;
+
+    public const MAX_DRUG_NAME_CHARS = 120;
+
+    public const MAX_STRENGTH_CHARS = 32;
+
+    public const MAX_DOSAGE_FORM_CHARS = 32;
+
+    public const MAX_DOSE_CHARS = 60;
+
+    public const MAX_DURATION_CHARS = 60;
+
+    public const MAX_QUANTITY_CHARS = 32;
+
+    /**
+     * The six fields of one treatment line, in form/print order. Shared by
+     * the visit form, the controller and the printed prescription.
+     *
+     * @var array<string, int> form key => max characters
+     */
+    public const TREATMENT_FIELDS = [
+        'drugName' => self::MAX_DRUG_NAME_CHARS,
+        'strength' => self::MAX_STRENGTH_CHARS,
+        'dosageForm' => self::MAX_DOSAGE_FORM_CHARS,
+        'dose' => self::MAX_DOSE_CHARS,
+        'duration' => self::MAX_DURATION_CHARS,
+        'quantity' => self::MAX_QUANTITY_CHARS,
+    ];
+
     /**
      * @param  array{medicalHistory?: string, allergies?: string}  $raw
      * @return array{fields: array<string, string>, values: array<string, mixed>}
@@ -65,7 +95,7 @@ final class ClinicalValidation
     }
 
     /**
-     * @param  array<string, string>  $raw
+     * @param  array<string, mixed>  $raw
      * @return array{fields: array<string, string>, values: array<string, mixed>}
      */
     public static function visit(array $raw, string $todayIso): array
@@ -194,7 +224,73 @@ final class ClinicalValidation
             $fields,
         );
 
+        // Treatment given: one line per medicine, each printed on its own
+        // row. Blank lines (the empty template row) are dropped; a partly
+        // filled line must at least name the drug.
+        $values['treatments'] = self::treatments($raw['treatments'] ?? [], $fields);
+
         return ['fields' => $fields, 'values' => $values];
+    }
+
+    /**
+     * Normalize submitted treatment rows to a list of lines, or null when
+     * there are none. Every field is trimmed free text (doses and quantities
+     * are written as the prescriber writes them, e.g. "1 drop twice daily").
+     *
+     * @return list<array<string, string|null>>|null
+     */
+    private static function treatments(mixed $raw, array &$fields): ?array
+    {
+        if ($raw === null || $raw === '' || $raw === []) {
+            return null;
+        }
+
+        if (! is_array($raw)) {
+            $fields['treatments'] = 'required';
+
+            return null;
+        }
+
+        $lines = [];
+
+        foreach ($raw as $row) {
+            if (! is_array($row)) {
+                $fields['treatments'] = 'required';
+
+                continue;
+            }
+
+            $line = [];
+            $isEmpty = true;
+
+            foreach (self::TREATMENT_FIELDS as $key => $max) {
+                $value = $row[$key] ?? '';
+                $value = is_scalar($value) ? trim((string) $value) : '';
+
+                if (mb_strlen($value, 'UTF-8') > $max && ! isset($fields['treatments'])) {
+                    $fields['treatments'] = 'tooLong';
+                }
+
+                $line[$key] = $value === '' ? null : $value;
+                $isEmpty = $isEmpty && $value === '';
+            }
+
+            if ($isEmpty) {
+                continue;
+            }
+
+            if ($line['drugName'] === null && ! isset($fields['treatments'])) {
+                $fields['treatments'] = 'required';
+            }
+
+            $lines[] = $line;
+        }
+
+        if (count($lines) > self::MAX_TREATMENT_LINES && ! isset($fields['treatments'])) {
+            $fields['treatments'] = 'tooMany';
+        }
+
+        return $lines === [] ? null : $lines;
     }
 
     private static function normalizeYesNo(string $v): ?bool

@@ -65,6 +65,7 @@ class ClinicalRecordController extends Controller
             'profile' => $patient->clinicalProfile,
             'visits' => $visits,
             'editing' => $editing,
+            'treatmentRows' => $this->treatmentRows($editing),
             'timezone' => $timezone,
             'today' => $today,
         ]);
@@ -212,7 +213,57 @@ class ClinicalRecordController extends Controller
             $input[$key] = (string) $request->input($key, '');
         }
 
+        $treatments = $request->input('treatments', []);
+        $input['treatments'] = is_array($treatments) ? $treatments : [];
+
         return $input;
+    }
+
+    /**
+     * Rows for the treatment-given editor: what the user just submitted when
+     * validation bounced the form, else the edited visit's lines, else a
+     * legacy free-text Rx split one line per drug, else one blank line.
+     *
+     * @return list<array<string, string>>
+     */
+    private function treatmentRows(?ClinicalVisit $editing): array
+    {
+        $blank = array_fill_keys(array_keys(ClinicalValidation::TREATMENT_FIELDS), '');
+
+        $old = old('treatments');
+        if (is_array($old) && $old !== []) {
+            $rows = [];
+            foreach ($old as $row) {
+                $rows[] = is_array($row)
+                    ? array_map(static fn (mixed $v): string => is_scalar($v) ? (string) $v : '', array_merge($blank, array_intersect_key($row, $blank)))
+                    : $blank;
+            }
+
+            return $rows === [] ? [$blank] : $rows;
+        }
+
+        if ($editing !== null && is_array($editing->treatments) && $editing->treatments !== []) {
+            return array_map(
+                static fn (mixed $row): array => is_array($row)
+                    ? array_map(static fn (mixed $v): string => is_scalar($v) ? (string) $v : '', array_merge($blank, array_intersect_key($row, $blank)))
+                    : $blank,
+                $editing->treatments,
+            );
+        }
+
+        if ($editing !== null && trim((string) $editing->rx_drugs) !== '') {
+            $rows = [];
+            foreach (preg_split('/\r\n|\r|\n/', (string) $editing->rx_drugs) ?: [] as $line) {
+                $line = trim($line);
+                if ($line !== '') {
+                    $rows[] = array_merge($blank, ['drugName' => $line]);
+                }
+            }
+
+            return $rows === [] ? [$blank] : $rows;
+        }
+
+        return [$blank];
     }
 
     private function profileSnapshot(PatientClinicalProfile $profile): array
@@ -278,6 +329,7 @@ class ClinicalRecordController extends Controller
             'rxOsCylinder' => $visit->rx_os_cylinder,
             'rxOsAxis' => $visit->rx_os_axis,
             'rxDrugs' => $visit->rx_drugs,
+            'treatments' => $visit->treatments,
             'notes' => $visit->notes,
             'sickLeaveFrom' => $visit->sick_leave_from?->format('Y-m-d'),
             'sickLeaveTo' => $visit->sick_leave_to?->format('Y-m-d'),
