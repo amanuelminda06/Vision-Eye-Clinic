@@ -72,6 +72,22 @@
                 @endif
             </div>
 
+            @if (auth()->user()?->isDoctor() && $editing)
+            <div class="flex flex-wrap gap-2 pb-3 border-b border-slate-200">
+                @foreach ([
+                    \App\Models\PrescriptionForm::TYPE_PRESCRIPTION_PAPER => __('prescription.generatePaper'),
+                    \App\Models\PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => __('prescription.generateEyeCard'),
+                    \App\Models\PrescriptionForm::TYPE_SICK_LEAVE => __('prescription.generateSickLeave'),
+                ] as $type => $label)
+                    <form method="POST" action="{{ route('clinical.prescriptions.store', [$patient->id, $editing->id]) }}">
+                        @csrf
+                        <input type="hidden" name="form_type" value="{{ $type }}">
+                        <button type="submit" class="btn-secondary btn-sm">{{ $label }}</button>
+                    </form>
+                @endforeach
+            </div>
+            @endif
+
             <form method="POST"
                   action="{{ $editing ? route('clinical.visits.update', [$patient->id, $editing->id]) : route('clinical.visits.store', $patient->id) }}"
                   class="space-y-6">
@@ -259,29 +275,6 @@
                     <div>
                         <label class="label" for="notes">Clinical notes</label>
                         <textarea class="input-field min-h-24" id="notes" name="notes" rows="4" maxlength="5000">{{ old('notes', $editing?->notes ?? '') }}</textarea>
-                    </div>
-                </div>
-
-                {{-- 9. SICK LEAVE (printed medical certificate) --}}
-                <div class="space-y-3">
-                    <h3 class="text-sm font-semibold text-slate-800 border-b border-slate-200 pb-1">SICK LEAVE / MEDICAL CERTIFICATE</h3>
-                    <p class="text-xs text-slate-500">Optional. When filled in, the visit can print a sick-leave medical certificate for the patient.</p>
-                    <div>
-                        <label class="label" for="sick-leave-reason">Reason for leave</label>
-                        <textarea class="input-field min-h-16" id="sick-leave-reason" name="sickLeaveReason" rows="2" maxlength="2000">{{ old('sickLeaveReason', $editing?->sick_leave_reason ?? '') }}</textarea>
-                        @error('sickLeaveReason')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                            <label class="label" for="sick-leave-from">Sick leave from</label>
-                            <input class="input-field" id="sick-leave-from" name="sickLeaveFrom" type="date" value="{{ old('sickLeaveFrom', $editing?->sick_leave_from?->format('Y-m-d') ?? '') }}">
-                            @error('sickLeaveFrom')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
-                        </div>
-                        <div>
-                            <label class="label" for="sick-leave-to">Sick leave to</label>
-                            <input class="input-field" id="sick-leave-to" name="sickLeaveTo" type="date" value="{{ old('sickLeaveTo', $editing?->sick_leave_to?->format('Y-m-d') ?? '') }}">
-                            @error('sickLeaveTo')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
-                        </div>
                     </div>
                 </div>
 
