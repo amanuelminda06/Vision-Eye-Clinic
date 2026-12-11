@@ -94,34 +94,6 @@
                         <textarea class="input-field min-h-16" id="visit-complaint" name="chiefComplaint" rows="2" maxlength="2000">{{ old('chiefComplaint', $editing?->chief_complaint ?? '') }}</textarea>
                         @error('chiefComplaint')<p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>@enderror
                     </div>
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <label class="label" for="hpn-yes">Hx of HPN (yes/no)</label>
-                            <select class="input-field" id="hpn-yes" name="hpnYes">
-                                <option value="">—</option>
-                                <option value="yes" @selected(old('hpnYes', $editing?->hpn_yes === true ? 'yes' : ($editing?->hpn_yes === false ? 'no' : '')) === 'yes')>yes</option>
-                                <option value="no" @selected(old('hpnYes', $editing?->hpn_yes === true ? 'yes' : ($editing?->hpn_yes === false ? 'no' : '')) === 'no')>no</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="label" for="hpn-details">If yes, details</label>
-                            <input class="input-field w-full" id="hpn-details" name="hpnDetails" type="text" maxlength="2000" value="{{ old('hpnDetails', $editing?->hpn_details ?? '') }}">
-                        </div>
-                    </div>
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <div>
-                            <label class="label" for="dm-yes">Hx of DM (yes/no)</label>
-                            <select class="input-field" id="dm-yes" name="dmYes">
-                                <option value="">—</option>
-                                <option value="yes" @selected(old('dmYes', $editing?->dm_yes === true ? 'yes' : ($editing?->dm_yes === false ? 'no' : '')) === 'yes')>yes</option>
-                                <option value="no" @selected(old('dmYes', $editing?->dm_yes === true ? 'yes' : ($editing?->dm_yes === false ? 'no' : '')) === 'no')>no</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="label" for="dm-details">If yes, details</label>
-                            <input class="input-field w-full" id="dm-details" name="dmDetails" type="text" maxlength="2000" value="{{ old('dmDetails', $editing?->dm_details ?? '') }}">
-                        </div>
-                    </div>
                 </div>
 
                 {{-- 3. VISUAL ACUITY --}}
