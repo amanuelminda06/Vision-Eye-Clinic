@@ -284,43 +284,6 @@
                             <input class="input-field w-full" name="addOs" type="text" maxlength="32" value="{{ old('addOs', $editing?->add_os ?? '') }}">
                         </div>
                     </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <div>
-                            <label class="label">RX, prescription (OD)</label>
-                            <div class="flex gap-1">
-                                <input class="input-field" name="rxOdSphere" type="text" maxlength="16" placeholder="sphere" value="{{ old('rxOdSphere', $editing?->rx_od_sphere ?? '') }}">
-                                <input class="input-field" name="rxOdCylinder" type="text" maxlength="16" placeholder="cylinder" value="{{ old('rxOdCylinder', $editing?->rx_od_cylinder ?? '') }}">
-                                <input class="input-field" name="rxOdAxis" type="text" maxlength="8" placeholder="axis" value="{{ old('rxOdAxis', $editing?->rx_od_axis ?? '') }}">
-                            </div>
-                        </div>
-                        <div>
-                            <label class="label">RX, prescription (OS)</label>
-                            <div class="flex gap-1">
-                                <input class="input-field" name="rxOsSphere" type="text" maxlength="16" placeholder="sphere" value="{{ old('rxOsSphere', $editing?->rx_os_sphere ?? '') }}">
-                                <input class="input-field" name="rxOsCylinder" type="text" maxlength="16" placeholder="cylinder" value="{{ old('rxOsCylinder', $editing?->rx_os_cylinder ?? '') }}">
-                                <input class="input-field" name="rxOsAxis" type="text" maxlength="8" placeholder="axis" value="{{ old('rxOsAxis', $editing?->rx_os_axis ?? '') }}">
-                            </div>
-                        </div>
-                    </div>
-                    {{-- Treatment given: repeatable lines, one per medicine; each prints on its own prescription row. --}}
-                    <div class="space-y-3">
-                        <div>
-                            <span class="label">{{ __('clinical.treatmentGiven') }}</span>
-                            <p class="mt-1 text-xs text-slate-500">{{ __('clinical.treatmentHint') }}</p>
-                        </div>
-                        <div id="treatment-lines" class="space-y-3">
-                            @foreach ($treatmentRows as $treatmentIndex => $treatmentRow)
-                                @include('clinical.partials.treatment-row', ['index' => $treatmentIndex, 'treatmentRow' => $treatmentRow])
-                            @endforeach
-                        </div>
-                        @error('treatments')
-                            <p role="alert" class="mt-1 text-xs font-medium text-red-600">{{ field_error($message) }}</p>
-                        @enderror
-                        <button type="button" id="add-treatment" class="btn-secondary text-sm">+ {{ __('clinical.addTreatment') }}</button>
-                        <template id="treatment-row-template">
-                            @include('clinical.partials.treatment-row', ['index' => '__INDEX__', 'treatmentRow' => array_fill_keys(array_keys(\App\Support\Clinical\ClinicalValidation::TREATMENT_FIELDS), '')])
-                        </template>
-                    </div>
                     <div>
                         <label class="label" for="notes">Clinical notes</label>
                         <textarea class="input-field min-h-24" id="notes" name="notes" rows="4" maxlength="5000">{{ old('notes', $editing?->notes ?? '') }}</textarea>
