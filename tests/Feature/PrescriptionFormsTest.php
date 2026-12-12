@@ -5,25 +5,76 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Models\AuditLog;
+use App\Models\Campaign;
 use App\Models\ClinicalVisit;
+use App\Models\MessageTask;
 use App\Models\Patient;
 use App\Models\PrescriptionForm;
 use App\Models\Staff;
+use App\Models\StoredFile;
+use App\Models\User;
+use App\Support\ClinicTime;
+use App\Support\DoctorSignature;
 use App\Support\Roles;
+use App\Support\Settings;
+use App\Support\Shell\ShellValidation;
 use App\Support\Storage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
 use Tests\Concerns\CreatesPatients;
 use Tests\Concerns\CreatesUsers;
 use Tests\TestCase;
 
+/**
+ * The three patient forms: Rx Drugs (prescription paper), Glasses (eye card)
+ * and Sick Leave (free text).
+ *
+ * Opening a form writes nothing. Only that form's own Save creates a record,
+ * linked to the patient and a visit, with the entered values in `form_data`
+ * and a PDF built from them. Only a doctor with a signature on file may save;
+ * only the prescriber may edit. Everyone who can see the patient (OWNER,
+ * RECEPTION, doctors) may view and print saved forms.
+ */
 class PrescriptionFormsTest extends TestCase
 {
-    use CreatesPatients, CreatesUsers, RefreshDatabase;
+    use CreatesPatients;
+    use CreatesUsers;
+    use RefreshDatabase;
 
-    private function doctor(array $overrides = []): array
+    private function jpegBytes(): string
     {
-        $staff = Staff::factory()->doctor(false)->create($overrides);
-        $user = $this->createUser(['role' => Roles::STAFF, 'staff_id' => $staff->id]);
+        return (string) file_get_contents(public_path('images/hero.jpg'));
+    }
+
+    private function attachSignature(Staff $staff): void
+    {
+        $key = DoctorSignature::KEY_PREFIX.(string) Str::uuid().'.jpg';
+        Storage::put($key, $this->jpegBytes());
+        $staff->forceFill(['signature_url' => DoctorSignature::urlForKey($key)])->save();
+    }
+
+    /**
+     * @return array{staff: Staff, user: User}
+     */
+    private function doctor(array $overrides = [], bool $withSignature = true): array
+    {
+        $staff = Staff::factory()->doctor(false)->create(array_merge([
+            'full_name' => 'Dr. Abebe Kebede',
+            'job_title' => 'Ophthalmologist',
+            'registration' => 'REG-1234',
+            'phone' => '+251911223344',
+        ], $overrides));
+
+        if ($withSignature) {
+            $this->attachSignature($staff);
+        }
+
+        $user = $this->createUser([
+            'name' => $staff->full_name,
+            'role' => Roles::STAFF,
+            'staff_id' => $staff->id,
+        ]);
 
         return ['staff' => $staff, 'user' => $user];
     }
@@ -35,305 +86,48 @@ class PrescriptionFormsTest extends TestCase
             'author_id' => $this->createUser(['role' => Roles::OWNER])->id,
             'visit_date' => '2026-12-10',
             'chief_complaint' => 'Blurred vision',
-            'va_unaided_od' => '6/12',
-            'va_unaided_os' => '6/9',
-            'rx_od_sphere' => '-1.00',
-            'rx_od_cylinder' => '-0.50',
-            'rx_od_axis' => '180',
-            'aided_va_od' => '6/6',
-            'rx_os_sphere' => '-1.25',
-            'rx_os_cylinder' => '-0.75',
-            'rx_os_axis' => '170',
-            'aided_va_os' => '6/6',
-            'add_od' => '+1.50',
-            'add_os' => '+1.50',
-            'pd_mm' => '62',
-            'assessment' => 'Refractive error',
         ], $overrides));
     }
 
-    /** Saved copies (doctor only, no signature needed) */
-    public function test_a_doctor_generates_an_eye_prescription_card(): void
+    private function today(): string
     {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $this->actingAs($d['user'])
-            ->get("/patients/{$patient->id}/clinical")
-            ->assertOk();
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ])
-            ->assertSessionHas('status')
-            ->assertRedirect("/patients/{$patient->id}/clinical");
-
-        $form = PrescriptionForm::sole();
-        $this->assertSame('eye_prescription_card', $form->form_type);
-        $this->assertSame($patient->id, $form->patient_id);
-        $this->assertSame($visit->id, $form->visit_id);
-        $this->assertSame($d['staff']->full_name, $form->prescriber_name);
-        $this->assertSame($d['staff']->job_title, $form->prescriber_qualification);
-        $this->assertNotNull($form->pdf_key);
-        $this->assertTrue(Storage::exists($form->pdf_key));
-
-        $this->assertSame('PRESCRIPTION_FORM_CREATED', AuditLog::where('action', 'PRESCRIPTION_FORM_CREATED')->sole()->action);
+        return ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
     }
 
-    public function test_a_doctor_generates_a_prescription_paper(): void
+    private function createUrl(Patient $patient, string $type, array $query = []): string
     {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'prescription_paper',
-            ])
-            ->assertSessionHas('status')
-            ->assertRedirect();
-
-        $this->assertSame('prescription_paper', PrescriptionForm::sole()->form_type);
+        return route('prescriptions.create', ['patient' => $patient->id, 'form' => $type] + $query);
     }
 
-    public function test_a_doctor_generates_a_sick_leave_certificate(): void
+    private function storeUrl(Patient $patient, string $type): string
     {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient, [
-            'sick_leave_from' => '2026-12-10',
-            'sick_leave_to' => '2026-12-12',
-            'sick_leave_reason' => 'Post-operative recovery',
-        ]);
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'sick_leave',
-            ])
-            ->assertSessionHas('status');
-
-        $form = PrescriptionForm::sole();
-        $this->assertSame('sick_leave', $form->form_type);
-
-        $pdf = Storage::get($form->pdf_key);
-        $this->assertStringContainsString('MEDICAL CERTIFICATE', $pdf);
-        // Mixed-script runs are emitted as separate text operators, so assert
-        // on one contiguous word rather than the whole sentence.
-        $this->assertStringContainsString('Post-operative', $pdf);
-        $this->assertStringContainsString('2026-12-10', $pdf);
+        return route('prescriptions.store', ['patient' => $patient->id, 'form' => $type]);
     }
 
-    public function test_non_doctors_cannot_generate_saved_forms(): void
+    /**
+     * @return array<string, mixed>
+     */
+    private function paperPayload(array $overrides = []): array
     {
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-        $this->actingAs($reception)
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ])
-            ->assertForbidden();
-
-        $plainStaff = $this->createUser(['role' => Roles::STAFF]);
-        $this->actingAs($plainStaff)
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ])
-            ->assertForbidden();
-    }
-
-    /** Print on demand (everybody who can see the patient) */
-    public function test_reception_can_print_all_three_forms_for_the_latest_visit(): void
-    {
-        $patient = $this->createPatient();
-        $this->visitFor($patient, [
-            'sick_leave_from' => '2026-12-10',
-            'sick_leave_to' => '2026-12-14',
-            'sick_leave_reason' => 'Conjunctivitis',
-        ]);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-
-        foreach (['eye_prescription_card', 'prescription_paper', 'sick_leave'] as $type) {
-            $this->actingAs($reception)
-                ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => $type]))
-                ->assertOk()
-                ->assertHeader('Content-Type', 'application/pdf');
-        }
-
-        $this->assertSame(3, AuditLog::where('action', 'PRESCRIPTION_FORM_PRINTED')->count());
-    }
-
-    public function test_print_uses_the_visit_passed_in_the_query_string(): void
-    {
-        $patient = $this->createPatient(['full_name' => 'FIRST VISIT PATIENT']);
-        $first = $this->visitFor($patient, ['visit_date' => '2026-01-05']);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-
-        $response = $this->actingAs($reception)
-            ->get(route('prescriptions.print', [
-                'patient' => $patient->id,
-                'form' => 'eye_prescription_card',
-                'visit' => $first->id,
-            ]))
-            ->assertOk();
-
-        $this->assertStringContainsString('FIRST VISIT PATIENT', (string) $response->getContent());
-    }
-
-    public function test_the_owner_and_a_doctor_can_print_forms(): void
-    {
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $owner = $this->createUser(['role' => Roles::OWNER]);
-        $this->actingAs($owner)
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
-            ->assertOk();
-
-        $otherDoctor = $this->doctor();
-        $this->actingAs($otherDoctor['user'])
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'sick_leave', 'visit' => $visit->id]))
-            ->assertOk();
-    }
-
-    public function test_plain_staff_cannot_print_forms(): void
-    {
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $plainStaff = $this->createUser(['role' => Roles::STAFF]);
-        $this->actingAs($plainStaff)
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'eye_prescription_card', 'visit' => $visit->id]))
-            ->assertForbidden();
-    }
-
-    public function test_printing_a_patient_without_a_visit_returns_404(): void
-    {
-        $patient = $this->createPatient();
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-
-        $this->actingAs($reception)
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper']))
-            ->assertNotFound();
-    }
-
-    public function test_a_visit_from_another_patient_is_not_printed(): void
-    {
-        $patient = $this->createPatient();
-        $this->visitFor($patient);
-
-        $otherPatient = $this->createPatient();
-        $otherVisit = $this->visitFor($otherPatient);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-        $this->actingAs($reception)
-            ->get(route('prescriptions.print', [
-                'patient' => $patient->id,
-                'form' => 'prescription_paper',
-                'visit' => $otherVisit->id,
-            ]))
-            ->assertNotFound();
-    }
-
-    /** View / print saved PDFs */
-    public function test_reception_can_view_and_print_a_saved_form(): void
-    {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'prescription_paper',
-            ]);
-
-        $form = PrescriptionForm::sole();
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-
-        $this->actingAs($reception)
-            ->get(route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]))
-            ->assertOk()
-            ->assertHeader('Content-Type', 'application/pdf');
-
-        $this->actingAs($reception)
-            ->get(route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]).'?print=1')
-            ->assertOk();
-
-        $this->assertSame(1, AuditLog::where('action', 'PRESCRIPTION_FORM_VIEWED')->count());
-        $this->assertSame(1, AuditLog::where('action', 'PRESCRIPTION_FORM_PRINTED')->count());
-    }
-
-    public function test_the_owner_and_any_doctor_can_view_a_saved_form(): void
-    {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ]);
-        $form = PrescriptionForm::sole();
-
-        $owner = $this->createUser(['role' => Roles::OWNER]);
-        $otherDoctor = $this->doctor();
-
-        $this->actingAs($owner)
-            ->get(route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]))
-            ->assertOk();
-        $this->actingAs($otherDoctor['user'])
-            ->get(route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]))
-            ->assertOk();
-    }
-
-    public function test_plain_staff_cannot_view_a_saved_form(): void
-    {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ]);
-        $form = PrescriptionForm::sole();
-
-        $plainStaff = $this->createUser(['role' => Roles::STAFF]);
-        $this->actingAs($plainStaff)
-            ->get(route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]))
-            ->assertForbidden();
-    }
-
-    public function test_wrong_patient_id_returns_404(): void
-    {
-        $d = $this->doctor();
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient);
-
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ]);
-        $form = PrescriptionForm::sole();
-
-        $otherPatient = $this->createPatient();
-        $owner = $this->createUser(['role' => Roles::OWNER]);
-
-        $this->actingAs($owner)
-            ->get(route('prescriptions.show', ['patient' => $otherPatient->id, 'prescription' => $form->id]))
-            ->assertNotFound();
-    }
-
-    /** Treatment lines print on the prescription paper, one row per line. */
-    public function test_treatment_lines_print_on_their_own_prescription_rows(): void
-    {
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient, [
+        return array_merge([
+            'date' => '2026-12-10',
+            'patientName' => 'Form Paper Patient',
+            'age' => '34',
+            'sex' => 'Male',
+            'weight' => '70',
+            'cardNo' => 'E-0001',
+            'inpatient' => '1',
+            'outpatient' => '1',
+            'start' => '1',
+            'refill' => '1',
+            'address' => 'Kaliti',
+            'region' => 'Addis Ababa',
+            'town' => 'Addis Ababa',
+            'woreda' => 'W01',
+            'kebele' => 'K02',
+            'houseNo' => 'H123',
+            'telNo' => '+251911000000',
+            'diagnosis' => 'Refractive error',
             'treatments' => [
                 [
                     'drugName' => 'Timolol',
@@ -343,139 +137,730 @@ class PrescriptionFormsTest extends TestCase
                     'duration' => '4 weeks',
                     'quantity' => '1 bottle',
                 ],
-                [
-                    'drugName' => 'Amoxicillin',
-                    'strength' => '250mg',
-                    'dosageForm' => 'capsule',
-                    'dose' => '1 capsule three times daily',
-                    'duration' => '5 days',
-                    'quantity' => '15',
-                ],
             ],
-        ]);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-        $response = $this->actingAs($reception)
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
-            ->assertOk();
-
-        $pdf = (string) $response->getContent();
-        $lines = $this->pdfTextLines($pdf);
-        $printed = implode("\n", $lines);
-        $this->assertStringContainsString('Treatment given', $printed);
-        $this->assertStringContainsString('Timolol 0.5% (eye drops)', $printed);
-        $this->assertStringContainsString('1 drop twice daily', $printed);
-        $this->assertStringContainsString('4 weeks', $printed);
-        $this->assertStringContainsString('Qty 1 bottle', $printed);
-        $this->assertStringContainsString('Amoxicillin 250mg (capsule)', $printed);
-        $this->assertStringContainsString('1 capsule three times daily', $printed);
-        $this->assertStringContainsString('Qty 15', $printed);
-
-        // Each treatment sits on its own row: same column, different heights.
-        $positions = [];
-        foreach (['Timolol', 'Amoxicillin'] as $drug) {
-            $at = strpos($pdf, $drug);
-            $this->assertNotFalse($at, "Drug {$drug} not printed");
-            preg_match_all('/1 0 0 1 ([\d.]+) ([\d.]+) Tm/', substr($pdf, 0, $at), $matches);
-            $this->assertNotEmpty($matches[1]);
-            $positions[] = [(float) end($matches[1]), (float) end($matches[2])];
-        }
-        $this->assertEqualsWithDelta($positions[0][0], $positions[1][0], 0.01);
-        $this->assertNotSame($positions[0][1], $positions[1][1]);
+        ], $overrides);
     }
 
     /**
-     * Rebuild printed text lines from the PDF content stream: mixed-script
-     * writing emits one operator per word, so lines are regrouped by their
-     * baseline (y) and ordered by x.
-     *
-     * @return list<string>
+     * @return array<string, mixed>
      */
-    private function pdfTextLines(string $pdf): array
+    private function eyePayload(array $overrides = []): array
     {
-        preg_match_all("/1 0 0 1 ([\\d.]+) ([\\d.]+) Tm \\(((?:\\\\.|[^()\\\\])*)\) Tj/", $pdf, $matches, PREG_SET_ORDER);
-
-        $byBaseline = [];
-        foreach ($matches as $match) {
-            $text = stripcslashes($match[3]);
-            if (trim($text) === '') {
-                continue;
-            }
-            $byBaseline[$match[2]][] = [(float) $match[1], $text];
-        }
-
-        $lines = [];
-        foreach ($byBaseline as $ops) {
-            usort($ops, static fn (array $a, array $b): int => $a[0] <=> $b[0]);
-            $lines[] = trim((string) preg_replace('/\s+/', ' ', implode(' ', array_column($ops, 1))));
-        }
-
-        return $lines;
+        return array_merge([
+            'date' => '2026-12-10',
+            'cardNo' => 'E-0002',
+            'patientName' => 'Form Eye Patient',
+            'age' => '29',
+            'sex' => 'Female',
+            'odDistantVision' => '6/12',
+            'odDistantSph' => '-1.00',
+            'odDistantCyl' => '-0.50',
+            'odDistantAxis' => '180',
+            'odDistantVa' => '6/6',
+            'osDistantVision' => '6/9',
+            'osDistantSph' => '-1.25',
+            'osDistantCyl' => '-0.75',
+            'osDistantAxis' => '170',
+            'osDistantVa' => '6/6',
+            'odCloseVision' => 'J2',
+            'odCloseSph' => '+1.00',
+            'osCloseVision' => 'J3',
+            'osCloseSph' => '+1.25',
+            'distancePd' => '62',
+            'nearPd' => '60',
+            'lensOptions' => ['Plastic', 'NotALens', 'Progressive'],
+        ], $overrides);
     }
 
-    public function test_legacy_rx_drugs_print_as_prescription_rows(): void
+    /**
+     * @return array<string, mixed>
+     */
+    private function sickPayload(array $overrides = []): array
     {
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient, [
-            'rx_drugs' => "Legacy Drug One\nLegacy Drug Two",
-        ]);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-        $response = $this->actingAs($reception)
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
-            ->assertOk();
-
-        $printed = implode("\n", $this->pdfTextLines((string) $response->getContent()));
-        $this->assertStringContainsString('Legacy Drug One', $printed);
-        $this->assertStringContainsString('Legacy Drug Two', $printed);
+        return array_merge([
+            'text' => 'The patient is advised to rest for three days.',
+        ], $overrides);
     }
 
-    public function test_many_treatment_lines_still_fit_the_prescription_paper(): void
+    /**
+     * @return array<string, mixed>
+     */
+    private function staffPayload(Staff $staff, array $overrides = []): array
     {
-        $treatments = [];
-        for ($i = 1; $i <= 15; $i++) {
-            $treatments[] = [
-                'drugName' => 'Drug'.str_pad((string) $i, 2, '0', STR_PAD_LEFT),
-                'strength' => '10mg',
-                'dosageForm' => 'tablet',
-                'dose' => '1 tablet daily',
-                'duration' => '7 days',
-                'quantity' => '7',
-            ];
+        return array_merge([
+            'fullName' => $staff->full_name,
+            'jobTitle' => $staff->job_title,
+            'specialty' => (string) $staff->specialty,
+            'registration' => (string) $staff->registration,
+            'phone' => (string) ($staff->phone ?? '+251911223344'),
+            'isDoctor' => $staff->is_doctor ? 'true' : '',
+            'showOnWebsite' => $staff->show_on_website ? 'true' : '',
+            'annualLeaveDays' => '20',
+        ], $overrides);
+    }
+
+    // ------------------------------------------------------------------
+    // Opening a form never writes
+    // ------------------------------------------------------------------
+
+    public function test_opening_each_form_writes_nothing(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient(['full_name' => 'Opened But Not Saved']);
+
+        foreach (PrescriptionForm::types() as $type) {
+            $this->actingAs($doctor['user'])
+                ->get($this->createUrl($patient, $type))
+                ->assertOk()
+                ->assertSee(__('prescription.openFormHint'));
         }
 
-        $patient = $this->createPatient();
-        $visit = $this->visitFor($patient, ['treatments' => $treatments]);
-
-        $reception = $this->createUser(['role' => Roles::RECEPTION]);
-        $response = $this->actingAs($reception)
-            ->get(route('prescriptions.print', ['patient' => $patient->id, 'form' => 'prescription_paper', 'visit' => $visit->id]))
-            ->assertOk();
-
-        $pdf = (string) $response->getContent();
-        $this->assertStringStartsWith('%PDF-1.4', $pdf);
-        $this->assertStringContainsString('Drug01', $pdf);
-        $this->assertStringContainsString('Drug15', $pdf);
-        $this->assertStringContainsString('TOTAL', $pdf);
+        $this->assertSame(0, PrescriptionForm::count());
+        $this->assertSame(0, ClinicalVisit::count());
+        $this->assertSame(0, AuditLog::query()
+            ->whereIn('action', ['PRESCRIPTION_FORM_CREATED', 'CLINICAL_VISIT_CREATED'])
+            ->count());
+        $this->assertSame(0, StoredFile::query()
+            ->where('key', 'like', 'prescription-form-%')
+            ->count());
     }
 
-    /** The generated PDF is a real document containing the form fields. */
-    public function test_the_generated_pdf_is_valid_and_labeled(): void
+    public function test_the_sick_leave_form_pulls_no_patient_or_visit_data(): void
     {
-        $d = $this->doctor();
-        $patient = $this->createPatient(['full_name' => 'TEST PATIENT']);
+        $doctor = $this->doctor();
+        $patient = $this->createPatient(['full_name' => 'Sick Leave Secret Patient']);
         $visit = $this->visitFor($patient);
 
-        $this->actingAs($d['user'])
-            ->post("/patients/{$patient->id}/clinical/visits/{$visit->id}/prescriptions", [
-                'form_type' => 'eye_prescription_card',
-            ]);
+        $html = (string) $this->actingAs($doctor['user'])
+            ->get($this->createUrl($patient, PrescriptionForm::TYPE_SICK_LEAVE, ['visit' => $visit->id]))
+            ->assertOk()
+            ->getContent();
 
-        $pdf = Storage::get(PrescriptionForm::sole()->pdf_key);
+        $this->assertStringNotContainsString('Sick Leave Secret Patient', $html);
+        $this->assertStringNotContainsString('name="patientName"', $html);
+        $this->assertStringNotContainsString('<input type="hidden" name="visit" ', $html);
+        $this->assertStringContainsString('name="text"', $html);
+    }
+
+    public function test_a_visit_from_another_patient_is_rejected_when_opening_a_form(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $otherPatient = $this->createPatient();
+        $otherVisit = $this->visitFor($otherPatient);
+
+        $this->actingAs($doctor['user'])
+            ->get($this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER, ['visit' => $otherVisit->id]))
+            ->assertNotFound();
+    }
+
+    public function test_an_unknown_form_type_is_a_404(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+
+        $this->actingAs($doctor['user'])
+            ->get("/patients/{$patient->id}/forms/not_a_form")
+            ->assertNotFound();
+    }
+
+    // ------------------------------------------------------------------
+    // Only a doctor may open/save
+    // ------------------------------------------------------------------
+
+    public function test_only_a_doctor_can_open_or_save_a_form(): void
+    {
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+        $plainStaff = $this->createUser(['role' => Roles::STAFF]);
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+
+        foreach ([$reception, $plainStaff] as $user) {
+            $this->actingAs($user)
+                ->get($this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER))
+                ->assertRedirect('/403');
+            $this->actingAs($user)
+                ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload())
+                ->assertForbidden();
+        }
+
+        // The OWNER reaches the clinical area but may not prescribe.
+        $this->actingAs($owner)
+            ->get($this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER))
+            ->assertForbidden();
+        $this->actingAs($owner)
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload())
+            ->assertForbidden();
+
+        $this->assertSame(0, PrescriptionForm::count());
+        $this->assertSame(1, ClinicalVisit::count());
+    }
+
+    public function test_a_doctor_without_a_signature_cannot_save_anything(): void
+    {
+        $doctor = $this->doctor([], false);
+        $patient = $this->createPatient();
+        $today = $this->today();
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'date' => $today,
+                'visitDate' => $today,
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasErrors('signature');
+
+        $this->assertSame(0, PrescriptionForm::count());
+        // The signature check runs before the visit is resolved.
+        $this->assertSame(0, ClinicalVisit::count());
+    }
+
+    // ------------------------------------------------------------------
+    // Saving each form
+    // ------------------------------------------------------------------
+
+    public function test_a_doctor_saves_the_prescription_paper_linked_to_the_visit(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'visit' => $visit->id,
+            ]))
+            ->assertSessionHas('status')
+            ->assertRedirect("/patients/{$patient->id}/clinical#visit-{$visit->id}");
+
+        $form = PrescriptionForm::sole();
+        $this->assertSame($patient->id, $form->patient_id);
+        $this->assertSame($visit->id, $form->visit_id);
+        $this->assertSame(PrescriptionForm::TYPE_PRESCRIPTION_PAPER, $form->form_type);
+        $this->assertSame($doctor['staff']->full_name, $form->prescriber_name);
+        $this->assertSame($doctor['staff']->job_title, $form->prescriber_qualification);
+        $this->assertSame($doctor['staff']->registration, $form->prescriber_registration);
+        $this->assertSame($doctor['user']->id, $form->prescriber_user_id);
+
+        $this->assertSame('Form Paper Patient', $form->form_data['patientName']);
+        $this->assertSame('Refractive error', $form->form_data['diagnosis']);
+        $this->assertSame('Timolol', $form->form_data['treatments'][0]['drugName']);
+
+        $this->assertNotNull($form->pdf_key);
+        $this->assertTrue(Storage::exists($form->pdf_key));
+        $pdf = (string) Storage::get($form->pdf_key);
         $this->assertStringStartsWith('%PDF-1.4', $pdf);
-        $this->assertStringContainsString('VISION OPTOMETRY MEDIUM EYE CLINIC', $pdf);
-        $this->assertStringContainsString('TEST PATIENT', $pdf);
+        $this->assertStringContainsString('PRESCRIPTION PAPER', $pdf);
+        $this->assertStringContainsString('Form Paper Patient', $pdf);
+        $this->assertStringContainsString('Refractive error', $pdf);
+        $this->assertStringContainsString('Timolol', $pdf);
+
+        $log = AuditLog::where('action', 'PRESCRIPTION_FORM_CREATED')->sole();
+        $this->assertSame('PrescriptionForm', $log->entity);
+        $this->assertSame($form->id, $log->entity_id);
+        $this->assertSame($doctor['user']->id, $log->user_id);
+        $this->assertSame(PrescriptionForm::TYPE_PRESCRIPTION_PAPER, $log->new_json['formType']);
+        $this->assertSame('Refractive error', $log->new_json['formData']['diagnosis']);
+    }
+
+    public function test_a_doctor_saves_the_glasses_card_with_its_eye_table_lenses_and_pds(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD), $this->eyePayload([
+                'visit' => $visit->id,
+            ]))
+            ->assertSessionHas('status');
+
+        $form = PrescriptionForm::sole();
+        $this->assertSame(PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD, $form->form_type);
+        $this->assertSame('-1.00', $form->form_data['odDistantSph']);
+        $this->assertSame('180', $form->form_data['odDistantAxis']);
+        $this->assertSame('62', $form->form_data['distancePd']);
+        $this->assertSame('60', $form->form_data['nearPd']);
+        // Only canonical lens options are stored.
+        $this->assertSame(['Plastic', 'Progressive'], $form->form_data['lensOptions']);
+
+        $pdf = (string) Storage::get($form->pdf_key);
         $this->assertStringContainsString('RIGHT EYE', $pdf);
+        $this->assertStringContainsString('LEFT EYE', $pdf);
         $this->assertStringContainsString('DISTANT', $pdf);
+        $this->assertStringContainsString('CLOSE', $pdf);
+        $this->assertStringContainsString('Form Eye Patient', $pdf);
+        $this->assertStringContainsString('Plastic', $pdf);
+        $this->assertStringContainsString('Progressive', $pdf);
+        $this->assertStringContainsString('DISTANCE PD', $pdf);
+        $this->assertStringContainsString('NEAR PD', $pdf);
+    }
+
+    public function test_a_doctor_saves_the_sick_leave_free_text(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient(['full_name' => 'Sick Leave Secret Patient']);
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_SICK_LEAVE), $this->sickPayload([
+                'visit' => $visit->id,
+            ]))
+            ->assertSessionHas('status');
+
+        $form = PrescriptionForm::sole();
+        $this->assertSame(PrescriptionForm::TYPE_SICK_LEAVE, $form->form_type);
+        $this->assertSame(['text' => 'The patient is advised to rest for three days.'], $form->form_data);
+
+        $pdf = (string) Storage::get($form->pdf_key);
+        $this->assertStringContainsString('MEDICAL CERTIFICATE', $pdf);
+        // The PDF writer emits each word as its own run, so match word by word.
+        $this->assertStringContainsString('advised', $pdf);
+        $this->assertStringContainsString('rest', $pdf);
+        $this->assertStringContainsString($doctor['staff']->full_name, $pdf);
+        $this->assertStringContainsString($doctor['staff']->registration, $pdf);
+        // The certificate carries no patient data.
+        $this->assertStringNotContainsString('Sick Leave Secret Patient', $pdf);
+    }
+
+    // ------------------------------------------------------------------
+    // New-visit resolution
+    // ------------------------------------------------------------------
+
+    public function test_saving_a_form_without_a_visit_creates_and_links_one(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $today = $this->today();
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'date' => $today,
+                'visitDate' => $today,
+            ]))
+            ->assertSessionHas('status');
+
+        $visit = ClinicalVisit::sole();
+        $this->assertSame($patient->id, $visit->patient_id);
+        $this->assertSame($doctor['user']->id, $visit->author_id);
+        $this->assertSame($today, $visit->visit_date->format('Y-m-d'));
+
+        $form = PrescriptionForm::sole();
+        $this->assertSame($visit->id, $form->visit_id);
+
+        $log = AuditLog::where('action', 'CLINICAL_VISIT_CREATED')->sole();
+        $this->assertSame('prescription_form', $log->new_json['source']);
+        $this->assertSame($doctor['user']->id, $log->new_json['authorId']);
+    }
+
+    public function test_saving_a_form_for_the_same_day_reuses_an_existing_visit(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $today = $this->today();
+        $visit = $this->visitFor($patient, ['visit_date' => $today]);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'date' => $today,
+                'visitDate' => $today,
+            ]))
+            ->assertSessionHas('status');
+
+        $this->assertSame(1, ClinicalVisit::count());
+        $this->assertSame($visit->id, PrescriptionForm::sole()->visit_id);
+        $this->assertSame(0, AuditLog::where('action', 'CLINICAL_VISIT_CREATED')->count());
+    }
+
+    public function test_a_future_form_date_writes_nothing(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $tomorrow = ClinicTime::dateKeyAdd($this->today(), 1);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'date' => $tomorrow,
+                'visitDate' => $tomorrow,
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasErrors('visitDate');
+
+        $this->assertSame(0, PrescriptionForm::count());
+        $this->assertSame(0, ClinicalVisit::count());
+    }
+
+    // ------------------------------------------------------------------
+    // Edit / update
+    // ------------------------------------------------------------------
+
+    public function test_the_prescriber_rewrites_a_form_and_replaces_its_pdf(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'visit' => $visit->id,
+            ]));
+
+        $form = PrescriptionForm::sole();
+        $oldKey = (string) $form->pdf_key;
+
+        $this->actingAs($doctor['user'])
+            ->get(route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $form->id]))
+            ->assertOk()
+            ->assertSee('Refractive error');
+
+        $this->actingAs($doctor['user'])
+            ->post(route('prescriptions.update', ['patient' => $patient->id, 'prescription' => $form->id]), $this->paperPayload([
+                'diagnosis' => 'Myopia, corrected',
+                'treatments' => [
+                    ['drugName' => 'Artificial tears', 'dose' => '1 drop as needed'],
+                ],
+            ]))
+            ->assertSessionHas('status');
+
+        $form->refresh();
+        $this->assertSame('Myopia, corrected', $form->form_data['diagnosis']);
+        $this->assertSame('Artificial tears', $form->form_data['treatments'][0]['drugName']);
+        $this->assertNotSame($oldKey, $form->pdf_key);
+        $this->assertFalse(Storage::exists($oldKey));
+        $this->assertTrue(Storage::exists($form->pdf_key));
+
+        $pdf = (string) Storage::get($form->pdf_key);
+        $this->assertStringContainsString('Myopia, corrected', $pdf);
+        // The PDF writer emits each word as its own run, so match word by word.
+        $this->assertStringContainsString('Artificial', $pdf);
+        $this->assertStringContainsString('tears', $pdf);
+
+        $log = AuditLog::where('action', 'PRESCRIPTION_FORM_UPDATED')->sole();
+        $this->assertSame($form->id, $log->entity_id);
+        $this->assertSame('Refractive error', $log->old_json['formData']['diagnosis']);
+        $this->assertSame('Myopia, corrected', $log->new_json['formData']['diagnosis']);
+    }
+
+    public function test_only_the_prescriber_can_edit_a_saved_form(): void
+    {
+        $author = $this->doctor();
+        $other = $this->doctor();
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($author['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'visit' => $visit->id,
+            ]));
+
+        $form = PrescriptionForm::sole();
+        $editUrl = route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $form->id]);
+        $updateUrl = route('prescriptions.update', ['patient' => $patient->id, 'prescription' => $form->id]);
+
+        $this->actingAs($other['user'])->get($editUrl)->assertForbidden();
+        $this->actingAs($other['user'])
+            ->post($updateUrl, $this->paperPayload(['diagnosis' => 'Hijacked']))
+            ->assertForbidden();
+
+        // The OWNER is not a doctor and may not open the edit form.
+        $this->actingAs($owner)->get($editUrl)->assertForbidden();
+
+        // A form cannot be edited through another patient's URL.
+        $otherPatient = $this->createPatient();
+        $this->actingAs($author['user'])
+            ->get(route('prescriptions.edit', ['patient' => $otherPatient->id, 'prescription' => $form->id]))
+            ->assertNotFound();
+
+        $this->assertSame('Refractive error', $form->fresh()->form_data['diagnosis']);
+    }
+
+    // ------------------------------------------------------------------
+    // View / print saved forms
+    // ------------------------------------------------------------------
+
+    public function test_reception_the_owner_and_other_doctors_can_view_and_print_a_saved_form(): void
+    {
+        $author = $this->doctor();
+        $other = $this->doctor();
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($author['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD), $this->eyePayload([
+                'visit' => $visit->id,
+            ]));
+
+        $form = PrescriptionForm::sole();
+        $showUrl = route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]);
+
+        $this->actingAs($reception)->get($showUrl)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($reception)->get($showUrl.'?print=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($owner)->get($showUrl)->assertOk();
+        $this->actingAs($other['user'])->get($showUrl)->assertOk();
+
+        $this->assertSame(3, AuditLog::where('action', 'PRESCRIPTION_FORM_VIEWED')->count());
+        $this->assertSame(1, AuditLog::where('action', 'PRESCRIPTION_FORM_PRINTED')->count());
+    }
+
+    public function test_plain_staff_cannot_view_a_saved_form(): void
+    {
+        $author = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($author['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_SICK_LEAVE), $this->sickPayload([
+                'visit' => $visit->id,
+            ]));
+
+        $form = PrescriptionForm::sole();
+        $plainStaff = $this->createUser(['role' => Roles::STAFF]);
+
+        $this->actingAs($plainStaff)
+            ->get(route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]))
+            ->assertForbidden();
+    }
+
+    public function test_a_saved_form_cannot_be_viewed_through_another_patient(): void
+    {
+        $author = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($author['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_SICK_LEAVE), $this->sickPayload([
+                'visit' => $visit->id,
+            ]));
+
+        $form = PrescriptionForm::sole();
+        $otherPatient = $this->createPatient();
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+
+        $this->actingAs($reception)
+            ->get(route('prescriptions.show', ['patient' => $otherPatient->id, 'prescription' => $form->id]))
+            ->assertNotFound();
+    }
+
+    public function test_saved_forms_are_listed_on_the_patient_record_under_the_visit_date(): void
+    {
+        $author = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient, ['visit_date' => '2026-12-10']);
+
+        foreach ([PrescriptionForm::TYPE_PRESCRIPTION_PAPER, PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD] as $type) {
+            $payload = $type === PrescriptionForm::TYPE_PRESCRIPTION_PAPER
+                ? $this->paperPayload(['visit' => $visit->id])
+                : $this->eyePayload(['visit' => $visit->id]);
+
+            $this->actingAs($author['user'])->post($this->storeUrl($patient, $type), $payload);
+        }
+
+        $forms = PrescriptionForm::orderBy('form_type')->get();
+        $reception = $this->createUser(['role' => Roles::RECEPTION]);
+
+        $response = $this->actingAs($reception)
+            ->get("/patients/{$patient->id}")
+            ->assertOk()
+            ->assertSee(__('prescription.printableForms'))
+            ->assertSee(__('prescription.paper'))
+            ->assertSee(__('prescription.eyeCard'))
+            ->assertSee(__('prescription.view'));
+
+        foreach ($forms as $form) {
+            $response->assertSee(route('prescriptions.show', [
+                'patient' => $patient->id,
+                'prescription' => $form->id,
+            ]));
+            // Reception can view/print but never edit.
+            $response->assertDontSee(route('prescriptions.edit', [
+                'patient' => $patient->id,
+                'prescription' => $form->id,
+            ]));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Doctor signature (HR)
+    // ------------------------------------------------------------------
+
+    public function test_a_doctor_uploads_their_own_signature_and_it_is_audited(): void
+    {
+        $doctor = $this->doctor([], false);
+
+        $this->actingAs($doctor['user'])
+            ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
+                'signature' => UploadedFile::fake()->createWithContent('signature.jpg', $this->jpegBytes()),
+            ]))
+            ->assertRedirect('/staff');
+
+        $staff = $doctor['staff']->fresh();
+        $this->assertNotNull($staff->signature_url);
+        $this->assertStringStartsWith(DoctorSignature::URL_PREFIX.DoctorSignature::KEY_PREFIX, (string) $staff->signature_url);
+
+        $key = DoctorSignature::keyFromUrl($staff->signature_url);
+        $this->assertNotNull($key);
+        $this->assertTrue(Storage::exists($key));
+
+        $log = AuditLog::where('action', 'DOCTOR_SIGNATURE_UPLOADED')->sole();
+        $this->assertSame('Staff', $log->entity);
+        $this->assertSame($staff->id, $log->entity_id);
+        $this->assertSame($doctor['user']->id, $log->user_id);
+    }
+
+    public function test_replacing_a_signature_removes_the_old_blob_and_audits(): void
+    {
+        $doctor = $this->doctor();
+        $oldKey = (string) DoctorSignature::keyFromUrl($doctor['staff']->signature_url);
+        $this->assertNotSame('', $oldKey);
+
+        $this->actingAs($doctor['user'])
+            ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
+                'signature' => UploadedFile::fake()->createWithContent('signature.jpg', $this->jpegBytes()),
+            ]))
+            ->assertRedirect('/staff');
+
+        $staff = $doctor['staff']->fresh();
+        $newKey = (string) DoctorSignature::keyFromUrl($staff->signature_url);
+        $this->assertNotSame($oldKey, $newKey);
+        $this->assertFalse(Storage::exists($oldKey));
+        $this->assertTrue(Storage::exists($newKey));
+
+        $log = AuditLog::where('action', 'DOCTOR_SIGNATURE_REPLACED')->sole();
+        $this->assertSame($staff->id, $log->entity_id);
+        $this->assertSame(DoctorSignature::urlForKey($oldKey), $log->old_json['signatureUrl']);
+    }
+
+    public function test_only_the_doctor_may_upload_their_own_signature(): void
+    {
+        $doctor = $this->doctor([], false);
+        $otherDoctor = $this->doctor();
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+
+        // The OWNER may edit any staff record but may not set a signature.
+        $this->actingAs($owner)
+            ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
+                'signature' => UploadedFile::fake()->createWithContent('signature.jpg', $this->jpegBytes()),
+            ]))
+            ->assertForbidden();
+        $this->assertNull($doctor['staff']->fresh()->signature_url);
+
+        // A doctor may not set a colleague's signature.
+        $this->actingAs($otherDoctor['user'])
+            ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
+                'signature' => UploadedFile::fake()->createWithContent('signature.jpg', $this->jpegBytes()),
+            ]))
+            ->assertForbidden();
+        $this->assertNull($doctor['staff']->fresh()->signature_url);
+    }
+
+    public function test_a_signature_must_be_png_or_jpg(): void
+    {
+        $doctor = $this->doctor([], false);
+
+        $this->actingAs($doctor['user'])
+            ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
+                'signature' => UploadedFile::fake()->createWithContent('signature.txt', str_repeat('a', 100)),
+            ]))
+            ->assertRedirect()
+            ->assertSessionHasErrors('signature');
+
+        $this->assertNull($doctor['staff']->fresh()->signature_url);
+        $this->assertSame(0, AuditLog::where('action', 'DOCTOR_SIGNATURE_UPLOADED')->count());
+    }
+
+    public function test_a_signature_over_one_megabyte_is_rejected(): void
+    {
+        $result = ShellValidation::staffForm([
+            'fullName' => 'Dr. Oversized',
+            'jobTitle' => 'Ophthalmologist',
+            'phone' => '+251911223344',
+            'isDoctor' => 'true',
+            'showOnWebsite' => '',
+        ], null, [
+            'mimeType' => 'image/jpeg',
+            'size' => DoctorSignature::MAX_BYTES + 1,
+        ]);
+
+        $this->assertSame('signatureTooLarge', $result['fields']['signature']);
+        $this->assertNull($result['values']);
+    }
+
+    public function test_a_signature_is_served_only_to_its_doctor_or_the_owner(): void
+    {
+        $doctor = $this->doctor();
+        $otherDoctor = $this->doctor();
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+        $plainStaff = $this->createUser(['role' => Roles::STAFF]);
+        $staff = $doctor['staff']->fresh();
+        $url = (string) $staff->signature_url;
+
+        $this->actingAs($doctor['user'])->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($owner)->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->actingAs($otherDoctor['user'])->get($url)->assertForbidden();
+        $this->actingAs($plainStaff)->get($url)->assertForbidden();
+
+        $this->actingAs($owner)
+            ->get('/staff-signatures/doctor-signature-does-not-exist.png')
+            ->assertNotFound();
+        $this->actingAs($owner)
+            ->get('/staff-signatures/not-a-signature.png')
+            ->assertNotFound();
+    }
+
+    // ------------------------------------------------------------------
+    // Isolation: exports, public site and campaigns
+    // ------------------------------------------------------------------
+
+    public function test_saved_form_content_never_appears_in_the_patient_export_or_public_site(): void
+    {
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+        $doctor = $this->doctor();
+        $patient = $this->createPatient(['full_name' => 'Form Export Boundary Patient'], $owner);
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'visit' => $visit->id,
+                'diagnosis' => 'Export secret form diagnosis',
+                'treatments' => [
+                    ['drugName' => 'Export Secret Drug', 'dose' => '1 drop daily'],
+                ],
+            ]));
+
+        $body = $this->actingAs($owner)
+            ->get('/patients/export?format=csv')
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('Form Export Boundary Patient', $body);
+        $this->assertStringNotContainsString('Export secret form diagnosis', $body);
+        $this->assertStringNotContainsString('Export Secret Drug', $body);
+
+        $this->get('/')
+            ->assertOk()
+            ->assertDontSee('Form Export Boundary Patient')
+            ->assertDontSee('Export secret form diagnosis')
+            ->assertDontSee('Export Secret Drug');
+    }
+
+    public function test_a_campaign_body_cannot_mention_a_prescription(): void
+    {
+        $owner = $this->createUser(['role' => Roles::OWNER]);
+
+        $this->actingAs($owner)
+            ->post('/messages/campaigns', [
+                'title' => 'Unsafe prescription campaign',
+                'body' => 'Your prescription is ready, {patientName}.',
+                'languageMode' => 'PATIENT',
+                'deliveryMode' => 'INDIVIDUAL',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasErrors('body');
+
+        $this->assertSame(0, Campaign::count());
+        $this->assertSame(0, MessageTask::count());
     }
 }
