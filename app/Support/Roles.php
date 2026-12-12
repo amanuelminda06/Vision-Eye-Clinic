@@ -120,12 +120,12 @@ final class Roles
     // -----------------------------------------------------------------------
 
     /**
-     * Clinical records are OWNER-only by role, plus STAFF accounts linked to a
-     * doctor (`Staff.is_doctor`). RECEPTION never opens the record.
+     * Clinical records are doctor-only (a STAFF account linked to a doctor).
+     * The owner and reception cannot enter or open clinical records.
      */
     public static function canAccessClinical(?string $role, bool $isDoctor): bool
     {
-        return $role === self::OWNER || ($role === self::STAFF && $isDoctor);
+        return $role === self::STAFF && $isDoctor;
     }
 
     /**

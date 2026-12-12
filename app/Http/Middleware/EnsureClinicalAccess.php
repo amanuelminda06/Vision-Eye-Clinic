@@ -9,9 +9,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Gate for clinical records: OWNER accounts and STAFF accounts linked to a
- * doctor (`Staff.is_doctor`). RECEPTION is deliberately excluded — it only
- * sees the allergy banner on the patient page.
+ * Gate for clinical records: doctor-only (a STAFF account linked to a doctor).
+ * The owner and reception cannot enter or open clinical records.
  *
  * Matches EnsureRole's shape: a GET redirects to /403 (soft), a mutation gets a
  * hard 403. Hiding the clinical link is never the control.

@@ -41,19 +41,17 @@ class ClinicalAccessTest extends TestCase
         $this->post("/patients/{$patient->id}/clinical/profile")->assertRedirect(login_path());
     }
 
-    public function test_the_owner_can_open_the_clinical_surface(): void
+    public function test_the_owner_cannot_open_the_clinical_surface(): void
     {
         $patient = $this->createPatient();
 
         $this->actingAs($this->createUser(['role' => Roles::OWNER]))
             ->get('/clinical')
-            ->assertOk()
-            ->assertSee(__('clinical.title'));
+            ->assertRedirect('/403');
 
         $this->actingAs($this->createUser(['role' => Roles::OWNER]))
             ->get("/patients/{$patient->id}/clinical")
-            ->assertOk()
-            ->assertSee(__('clinical.recordTitle'));
+            ->assertRedirect('/403');
     }
 
     public function test_a_doctor_staff_account_can_open_the_clinical_surface(): void
@@ -127,7 +125,7 @@ class ClinicalAccessTest extends TestCase
             ->assertDontSee(__('clinical.openRecord'));
     }
 
-    public function test_the_owner_sees_the_allergy_banner_and_the_clinical_link(): void
+    public function test_the_owner_sees_the_allergy_banner_but_not_the_clinical_link(): void
     {
         $patient = $this->createPatient();
         PatientClinicalProfile::factory()->withAllergies('Latex')->create([
@@ -139,7 +137,7 @@ class ClinicalAccessTest extends TestCase
             ->get("/patients/{$patient->id}")
             ->assertOk()
             ->assertSee('Latex')
-            ->assertSee(__('clinical.openRecord'))
+            ->assertDontSee(__('clinical.openRecord'))
             ->assertDontSee('History secret value');
     }
 
@@ -176,12 +174,12 @@ class ClinicalAccessTest extends TestCase
 
     public function test_opening_the_clinical_list_is_audited_every_time(): void
     {
-        $owner = $this->createUser(['role' => Roles::OWNER]);
+        $doctor = $this->doctor();
 
         // Clinical view actions are distinct from the generic VIEW, so the
         // minute dedupe never swallows the second open.
-        $this->actingAs($owner)->get('/clinical')->assertOk();
-        $this->actingAs($owner)->get('/clinical')->assertOk();
+        $this->actingAs($doctor)->get('/clinical')->assertOk();
+        $this->actingAs($doctor)->get('/clinical')->assertOk();
 
         $this->assertSame(
             2,
@@ -192,12 +190,12 @@ class ClinicalAccessTest extends TestCase
     public function test_opening_a_clinical_record_is_audited(): void
     {
         $patient = $this->createPatient();
-        $owner = $this->createUser(['role' => Roles::OWNER]);
+        $doctor = $this->doctor();
 
-        $this->actingAs($owner)->get("/patients/{$patient->id}/clinical")->assertOk();
+        $this->actingAs($doctor)->get("/patients/{$patient->id}/clinical")->assertOk();
 
         $log = AuditLog::where('action', 'CLINICAL_RECORD_VIEW')->sole();
         $this->assertSame($patient->id, $log->entity_id);
-        $this->assertSame($owner->id, $log->user_id);
+        $this->assertSame($doctor->id, $log->user_id);
     }
 }

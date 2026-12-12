@@ -285,10 +285,10 @@ class PrescriptionFormsTest extends TestCase
                 ->assertForbidden();
         }
 
-        // The OWNER reaches the clinical area but may not prescribe.
+        // The owner cannot access clinical routes at all.
         $this->actingAs($owner)
             ->get($this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER))
-            ->assertForbidden();
+            ->assertRedirect('/403');
         $this->actingAs($owner)
             ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload())
             ->assertForbidden();
@@ -563,8 +563,8 @@ class PrescriptionFormsTest extends TestCase
             ->post($updateUrl, $this->paperPayload(['diagnosis' => 'Hijacked']))
             ->assertForbidden();
 
-        // The OWNER is not a doctor and may not open the edit form.
-        $this->actingAs($owner)->get($editUrl)->assertForbidden();
+        // The owner cannot access clinical routes at all.
+        $this->actingAs($owner)->get($editUrl)->assertRedirect('/403');
 
         // A form cannot be edited through another patient's URL.
         $otherPatient = $this->createPatient();
