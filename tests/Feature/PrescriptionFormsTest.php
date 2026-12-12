@@ -84,7 +84,7 @@ class PrescriptionFormsTest extends TestCase
         return ClinicalVisit::create(array_merge([
             'patient_id' => $patient->id,
             'author_id' => $this->createUser(['role' => Roles::OWNER])->id,
-            'visit_date' => '2026-12-10',
+            'visit_date' => $this->today(),
             'chief_complaint' => 'Blurred vision',
         ], $overrides));
     }
@@ -92,6 +92,14 @@ class PrescriptionFormsTest extends TestCase
     private function today(): string
     {
         return ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+    }
+
+    private function backdateVisit(ClinicalVisit $visit): void
+    {
+        $visit->forceFill([
+            'visit_date' => ClinicTime::dateKeyAdd($this->today(), -1),
+            'created_at' => now()->subDay(),
+        ])->save();
     }
 
     private function createUrl(Patient $patient, string $type, array $query = []): string
@@ -590,6 +598,99 @@ class PrescriptionFormsTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // Day-passed lock: past-visit forms are final and cannot be filled
+    // ------------------------------------------------------------------
+
+    public function test_a_past_visit_cannot_be_used_to_fill_a_new_form(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+        $this->backdateVisit($visit);
+
+        $this->actingAs($doctor['user'])
+            ->get($this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER, ['visit' => $visit->id]))
+            ->assertForbidden();
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'visit' => $visit->id,
+            ]))
+            ->assertForbidden();
+
+        $this->assertSame(0, PrescriptionForm::count());
+    }
+
+    public function test_a_new_form_with_a_past_visit_date_cannot_be_filled(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $yesterday = ClinicTime::dateKeyAdd($this->today(), -1);
+
+        $this->actingAs($doctor['user'])
+            ->get($this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER, ['visitDate' => $yesterday]))
+            ->assertForbidden();
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'date' => $yesterday,
+                'visitDate' => $yesterday,
+            ]))
+            ->assertForbidden();
+
+        $this->assertSame(0, PrescriptionForm::count());
+        $this->assertSame(0, ClinicalVisit::count());
+    }
+
+    public function test_a_saved_form_cannot_be_edited_after_its_day_passes_but_can_still_be_viewed_and_printed(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER), $this->paperPayload([
+                'visit' => $visit->id,
+            ]));
+
+        $form = PrescriptionForm::sole();
+        $oldKey = (string) $form->pdf_key;
+
+        $this->backdateVisit($visit);
+        $form->forceFill(['created_at' => now()->subDay()])->save();
+
+        $editUrl = route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $form->id]);
+        $showUrl = route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]);
+
+        $this->actingAs($doctor['user'])->get($editUrl)->assertForbidden();
+        $this->actingAs($doctor['user'])
+            ->post(route('prescriptions.update', ['patient' => $patient->id, 'prescription' => $form->id]), $this->paperPayload([
+                'diagnosis' => 'Rewritten after the day passed',
+            ]))
+            ->assertForbidden();
+
+        $form->refresh();
+        $this->assertSame('Refractive error', $form->form_data['diagnosis']);
+        $this->assertSame($oldKey, $form->pdf_key);
+        $this->assertSame(0, AuditLog::where('action', 'PRESCRIPTION_FORM_UPDATED')->count());
+
+        // The final PDF is still viewable and printable.
+        $this->actingAs($doctor['user'])->get($showUrl)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->actingAs($doctor['user'])->get($showUrl.'?print=1')->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertSame(1, AuditLog::where('action', 'PRESCRIPTION_FORM_PRINTED')->count());
+
+        // The visit page keeps View/Print but hides Edit and new-form links.
+        $html = (string) $this->actingAs($doctor['user'])
+            ->get("/patients/{$patient->id}/clinical")
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString($showUrl, $html);
+        $this->assertStringNotContainsString($editUrl, $html);
+        $this->assertStringNotContainsString(
+            $this->createUrl($patient, PrescriptionForm::TYPE_PRESCRIPTION_PAPER, ['visit' => $visit->id]),
+            $html,
+        );
+    }
+
+    // ------------------------------------------------------------------
     // View / print saved forms
     // ------------------------------------------------------------------
 
@@ -662,7 +763,7 @@ class PrescriptionFormsTest extends TestCase
     {
         $author = $this->doctor();
         $patient = $this->createPatient();
-        $visit = $this->visitFor($patient, ['visit_date' => '2026-12-10']);
+        $visit = $this->visitFor($patient);
 
         foreach ([PrescriptionForm::TYPE_PRESCRIPTION_PAPER, PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD] as $type) {
             $payload = $type === PrescriptionForm::TYPE_PRESCRIPTION_PAPER

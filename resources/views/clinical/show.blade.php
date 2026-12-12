@@ -17,6 +17,17 @@
     $visitDateValue = old('visitDate', $editing?->visit_date?->format('Y-m-d') ?? $today);
     $isDoctor = auth()->user()?->isDoctor() ?? false;
 
+    $clinicDayPassed = static function (?string $date, mixed $createdAt) use ($today, $timezone): bool {
+        if (is_string($date) && $date !== '' && $date < $today) {
+            return true;
+        }
+
+        return $createdAt !== null && ClinicTime::clinicDateKey($createdAt, $timezone) < $today;
+    };
+    $topFormsLocked = $editing
+        ? $clinicDayPassed($editing->visit_date?->format('Y-m-d'), $editing->created_at)
+        : $clinicDayPassed(is_string($visitDateValue) ? $visitDateValue : null, null);
+
     $hpnValue = old('hpnYes', $profile?->hpn_yes === true ? 'yes' : ($profile?->hpn_yes === false ? 'no' : ''));
     $dmValue = old('dmYes', $profile?->dm_yes === true ? 'yes' : ($profile?->dm_yes === false ? 'no' : ''));
 
@@ -136,7 +147,7 @@
                 @endif
             </div>
 
-            @if ($isDoctor)
+            @if ($isDoctor && ! $topFormsLocked)
                 <div class="space-y-2 border-b border-slate-200 pb-3">
                     <div class="flex flex-wrap gap-2">
                         @foreach ($formTypes as $type => $label)
@@ -338,6 +349,7 @@
                 <div class="card p-5 text-sm text-slate-500">{{ __('clinical.noVisits') }}</div>
             @else
                 @foreach ($visits as $visit)
+                    @php $visitFormsLocked = $clinicDayPassed($visit->visit_date?->format('Y-m-d'), $visit->created_at); @endphp
                     <article id="visit-{{ $visit->id }}" class="card p-5">
                         <details class="group visit-details">
                             <summary class="flex cursor-pointer list-none flex-wrap items-start justify-between gap-3">
@@ -400,7 +412,8 @@
                                                         <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $saved->id]) }}?print=1"
                                                            target="_blank" rel="noopener" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.print') }}</a>
                                                     @endunless
-                                                    @if ($isDoctor && (string) $saved->prescriber_user_id === (string) auth()->id())
+                                                    @php $savedFormLocked = $clinicDayPassed($saved->visit?->visit_date?->format('Y-m-d'), $saved->created_at); @endphp
+                                                    @if ($isDoctor && ! $savedFormLocked && (string) $saved->prescriber_user_id === (string) auth()->id())
                                                         <a href="{{ route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $saved->id]) }}"
                                                            class="text-xs font-medium text-slate-600 hover:underline">{{ __('common.edit') }}</a>
                                                     @endif
@@ -411,7 +424,7 @@
                                         <p class="mt-2 text-xs text-slate-500">{{ __('prescription.noForms') }}</p>
                                     @endif
 
-                                    @if ($isDoctor)
+                                    @if ($isDoctor && ! $visitFormsLocked)
                                         <div class="mt-3 flex flex-wrap gap-2">
                                             @foreach ($formTypes as $type => $label)
                                                 <a href="{{ route('prescriptions.create', ['patient' => $patient->id, 'form' => $type, 'visit' => $visit->id]) }}"

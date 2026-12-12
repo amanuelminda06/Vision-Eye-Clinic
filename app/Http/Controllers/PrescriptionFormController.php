@@ -65,9 +65,14 @@ class PrescriptionFormController extends Controller
             abort_if($visit === null || (string) $visit->patient_id !== (string) $patientModel->id, 404);
         }
 
-        $today = ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+        $today = $this->todayClinicDate();
         $visitDate = $visit?->visit_date?->format('Y-m-d')
             ?? (string) $request->query('visitDate', $today);
+        if ($visit !== null) {
+            $this->abortIfVisitDayPassed($visit);
+        } elseif ($this->isPastClinicDay($visitDate)) {
+            abort(403, 'Past-visit forms cannot be filled.');
+        }
 
         $values = $this->blankValues($patientModel, $form);
         $values['date'] = $visitDate;
@@ -165,6 +170,7 @@ class PrescriptionFormController extends Controller
 
         $form = $this->findForm($patient, $prescription);
         abort_unless((string) $form->prescriber_user_id === (string) $actor->id, 403, 'Only the prescriber can edit this form.');
+        $this->abortIfFormDayPassed($form);
 
         $patientModel = $form->patient;
         abort_if($patientModel === null, 404);
@@ -198,6 +204,7 @@ class PrescriptionFormController extends Controller
 
         $form = $this->findForm($patient, $prescription);
         abort_unless((string) $form->prescriber_user_id === (string) $actor->id, 403, 'Only the prescriber can edit this form.');
+        $this->abortIfFormDayPassed($form);
 
         $staff = $actor->staff;
         abort_if($staff === null, 403, 'Only a doctor can prescribe.');
@@ -348,16 +355,21 @@ class PrescriptionFormController extends Controller
             if ($visit === null || (string) $visit->patient_id !== (string) $patient->id) {
                 abort(404);
             }
+            $this->abortIfVisitDayPassed($visit);
 
             return $visit;
         }
 
         $date = (string) ($values['date'] ?? $request->input('visitDate', ''));
-        $today = ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+        $today = $this->todayClinicDate();
         if (! $this->isValidDate($date) || $date > $today) {
             $fields['visitDate'] = 'invalidDate';
 
             return ClinicalVisit::make(['patient_id' => $patient->id]);
+        }
+
+        if ($this->isPastClinicDay($date)) {
+            abort(403, 'Past-visit forms cannot be filled.');
         }
 
         $visit = ClinicalVisit::where('patient_id', $patient->id)
@@ -366,6 +378,8 @@ class PrescriptionFormController extends Controller
             ->first();
 
         if ($visit !== null) {
+            $this->abortIfVisitDayPassed($visit);
+
             return $visit;
         }
 
@@ -520,6 +534,54 @@ class PrescriptionFormController extends Controller
         return DoctorSignature::keyFromUrl($staff?->signature_url) === null
             ? null
             : $staff?->signature_url;
+    }
+
+    private function todayClinicDate(): string
+    {
+        return ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+    }
+
+    private function isPastClinicDay(?string $date): bool
+    {
+        return is_string($date) && $date !== '' && $date < $this->todayClinicDate();
+    }
+
+    private function formVisitDate(PrescriptionForm $form): string
+    {
+        $visitDate = $form->visit?->visit_date?->format('Y-m-d');
+        if (is_string($visitDate) && $visitDate !== '') {
+            return $visitDate;
+        }
+
+        $created = $form->created_at;
+        if ($created === null) {
+            return '';
+        }
+
+        return ClinicTime::clinicDateKey($created, Settings::timezone());
+    }
+
+    private function clinicDayOf(?\DateTimeInterface $instant): string
+    {
+        return $instant === null
+            ? ''
+            : ClinicTime::clinicDateKey($instant, Settings::timezone());
+    }
+
+    private function abortIfVisitDayPassed(ClinicalVisit $visit): void
+    {
+        if ($this->isPastClinicDay($visit->visit_date?->format('Y-m-d'))
+            || $this->isPastClinicDay($this->clinicDayOf($visit->created_at))) {
+            abort(403, 'Past-visit forms cannot be filled.');
+        }
+    }
+
+    private function abortIfFormDayPassed(PrescriptionForm $form): void
+    {
+        if ($this->isPastClinicDay($this->formVisitDate($form))
+            || $this->isPastClinicDay($this->clinicDayOf($form->created_at))) {
+            abort(403, 'Past-visit forms cannot be filled.');
+        }
     }
 
     private function isValidDate(string $value): bool

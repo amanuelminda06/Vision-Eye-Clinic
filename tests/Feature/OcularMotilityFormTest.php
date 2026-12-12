@@ -11,8 +11,10 @@ use App\Models\PrescriptionForm;
 use App\Models\Staff;
 use App\Models\StoredFile;
 use App\Models\User;
+use App\Support\ClinicTime;
 use App\Support\DoctorSignature;
 use App\Support\Roles;
+use App\Support\Settings;
 use App\Support\Storage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -55,12 +57,17 @@ class OcularMotilityFormTest extends TestCase
         return ['staff' => $staff, 'user' => $user];
     }
 
+    private function today(): string
+    {
+        return ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+    }
+
     private function visitFor(Patient $patient): ClinicalVisit
     {
         return ClinicalVisit::create([
             'patient_id' => $patient->id,
             'author_id' => $this->createUser(['role' => Roles::OWNER])->id,
-            'visit_date' => '2026-12-10',
+            'visit_date' => $this->today(),
             'chief_complaint' => 'Blurred vision',
         ]);
     }
@@ -283,6 +290,62 @@ class OcularMotilityFormTest extends TestCase
             'entity_id' => $form->id,
             'action' => 'PRESCRIPTION_FORM_UPDATED',
         ]);
+    }
+
+    public function test_a_saved_ocular_form_of_a_past_visit_can_be_viewed_but_not_edited_or_printed(): void
+    {
+        $doctor = $this->doctor();
+        $patient = $this->createPatient();
+        $visit = $this->visitFor($patient);
+
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient), $this->payload(['visit' => $visit->id]))
+            ->assertRedirect();
+
+        $form = PrescriptionForm::sole();
+        $visit->forceFill([
+            'visit_date' => ClinicTime::dateKeyAdd($this->today(), -1),
+            'created_at' => now()->subDay(),
+        ])->save();
+        $form->forceFill(['created_at' => now()->subDay()])->save();
+
+        $showUrl = route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]);
+        $editUrl = route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $form->id]);
+
+        // Viewed read-only as HTML; never printed and never a PDF.
+        $response = $this->actingAs($doctor['user'])->get($showUrl)->assertOk();
+        $response->assertSee('OcularUniqueImpression');
+        $this->actingAs($doctor['user'])->get($showUrl.'?print=1')->assertOk();
+        $this->assertSame(0, AuditLog::query()->where('action', 'PRESCRIPTION_FORM_PRINTED')->count());
+
+        // Editing is locked once the day has passed.
+        $this->actingAs($doctor['user'])->get($editUrl)->assertForbidden();
+        $this->actingAs($doctor['user'])
+            ->post(route('prescriptions.update', ['patient' => $patient->id, 'prescription' => $form->id]), $this->payload([
+                'cc' => 'Rewritten after the day passed',
+            ]))
+            ->assertForbidden();
+        $this->assertSame('Eye turning in', $form->fresh()->form_data['cc']);
+        $this->assertSame(0, AuditLog::query()->where('action', 'PRESCRIPTION_FORM_UPDATED')->count());
+
+        // A new ocular form cannot be filled for the past visit either.
+        $this->actingAs($doctor['user'])
+            ->get($this->createUrl($patient, ['visit' => $visit->id]))
+            ->assertForbidden();
+        $this->actingAs($doctor['user'])
+            ->post($this->storeUrl($patient), $this->payload(['visit' => $visit->id]))
+            ->assertForbidden();
+        $this->assertSame(1, PrescriptionForm::count());
+
+        // The visit page keeps View, with no Print, Edit or new-form link.
+        $html = (string) $this->actingAs($doctor['user'])
+            ->get("/patients/{$patient->id}/clinical#visit-{$visit->id}")
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString($showUrl, $html);
+        $this->assertStringNotContainsString($showUrl.'?print=1', $html);
+        $this->assertStringNotContainsString($editUrl, $html);
+        $this->assertStringNotContainsString($this->createUrl($patient, ['visit' => $visit->id]), $html);
     }
 
     public function test_ocular_content_is_excluded_from_export_patient_page_and_public_site(): void

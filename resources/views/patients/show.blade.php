@@ -29,6 +29,14 @@
 
     $currentTags = $patient->tags->pluck('name')->all();
     $today = PatientValidation::todayIso();
+    $clinicToday = ClinicTime::clinicDateKey(ClinicTime::nowUtc(), $timezone);
+    $formDayPassed = static function (?string $date, mixed $createdAt) use ($clinicToday, $timezone): bool {
+        if (is_string($date) && $date !== '' && $date < $clinicToday) {
+            return true;
+        }
+
+        return $createdAt !== null && ClinicTime::clinicDateKey($createdAt, $timezone) < $clinicToday;
+    };
     $sickEditId = $editing?->id;
 @endphp
 
@@ -231,7 +239,8 @@
                                                    target="_blank" rel="noopener" class="ml-auto text-xs font-medium text-orange-700 hover:underline">{{ __('prescription.view') }}</a>
                                                 <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}?print=1"
                                                    target="_blank" rel="noopener" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.print') }}</a>
-                                                @if (auth()->user()?->isDoctor() && (string) $form->prescriber_user_id === (string) auth()->id())
+                                                @php $savedFormLocked = $formDayPassed($form->visit?->visit_date?->format('Y-m-d'), $form->created_at); @endphp
+                                                @if (! $savedFormLocked && auth()->user()?->isDoctor() && (string) $form->prescriber_user_id === (string) auth()->id())
                                                     <a href="{{ route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $form->id]) }}"
                                                        class="text-xs font-medium text-slate-600 hover:underline">{{ __('common.edit') }}</a>
                                                 @endif
