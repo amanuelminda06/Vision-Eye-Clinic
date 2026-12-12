@@ -417,12 +417,12 @@ class ClinicalRecordTest extends TestCase
             __('clinical.clinicalNotes'),
             'name="chiefComplaint"',
             // External / anterior rows, OD first then OS.
-            'name="extLidsOd"', 'name="extLidsOs"',
-            'name="extConjunctivaOd"', 'name="extConjunctivaOs"',
-            'name="extCorneaOd"', 'name="extCorneaOs"',
-            'name="extAcOd"', 'name="extAcOs"',
-            'name="extPupilOd"', 'name="extPupilOs"',
-            'name="extLensOd"', 'name="extLensOs"',
+            '>Lids<', 'name="extLidsOd"', 'name="extLidsOs"',
+            '>Conjunctiva<', 'name="extConjunctivaOd"', 'name="extConjunctivaOs"',
+            '>Cornea<', 'name="extCorneaOd"', 'name="extCorneaOs"',
+            '>AC (anterior chamber)<', 'name="extAcOd"', 'name="extAcOs"',
+            '>Pupil<', 'name="extPupilOd"', 'name="extPupilOs"',
+            '>Lens<', 'name="extLensOd"', 'name="extLensOs"',
             __('clinical.refraction'),
             // VA unaided, Lensometer, AR, aided VA, PD, add, IOP, fundus.
             'name="vaUnaidedOd"', 'name="vaUnaidedOs"',
