@@ -199,47 +199,47 @@
             </div>
 
             <div class="space-y-5">
-                {{-- The three printable forms: eye card, prescription paper, sick leave --}}
+                {{-- Saved forms live under the visit date they were prescribed
+                     for. Reception may view and print them; only the prescriber
+                     doctor sees the edit action. --}}
                 <div class="card space-y-3 p-4">
                     <h2 class="text-sm font-semibold text-slate-800">{{ __('prescription.printableForms') }}</h2>
-                    @if ($latestVisit)
-                        <p class="text-xs text-slate-500">
-                            {{ __('clinical.visitDate') }}: {{ ClinicTime::formatInTz($latestVisit->visit_date, $timezone, ['dateStyle' => 'medium']) }}
-                        </p>
-                        <div class="space-y-2">
-                            @foreach ([
-                                \App\Models\PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => __('prescription.eyeCard'),
-                                \App\Models\PrescriptionForm::TYPE_PRESCRIPTION_PAPER => __('prescription.paper'),
-                                \App\Models\PrescriptionForm::TYPE_SICK_LEAVE => __('prescription.sickLeave'),
-                            ] as $type => $label)
-                                <a href="{{ route('prescriptions.print', ['patient' => $patient->id, 'form' => $type, 'visit' => $latestVisit->id]) }}"
-                                   target="_blank" rel="noopener" class="btn-secondary block text-center">
-                                    {{ $label }} — {{ __('prescription.printNow') }}
-                                </a>
-                            @endforeach
-                        </div>
+                    @if ($savedForms->isEmpty())
+                        <p class="text-xs text-slate-500">{{ __('prescription.noForms') }}</p>
                     @else
-                        <p class="text-xs text-slate-500">{{ __('prescription.noVisit') }}</p>
-                    @endif
-
-                    @if ($patient->prescriptionForms->isNotEmpty())
-                        <div class="border-t border-slate-200 pt-2">
-                            <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">{{ __('prescription.formsForPatient') }}</p>
-                            <ul class="mt-1 space-y-2 text-sm">
-                                @foreach ($patient->prescriptionForms as $form)
-                                    <li class="flex items-center gap-2">
-                                        <span class="text-slate-500">
-                                            {{ match ($form->form_type) {
-                                                'eye_prescription_card' => __('prescription.eyeCard'),
-                                                'sick_leave' => __('prescription.sickLeave'),
-                                                default => __('prescription.paper'),
-                                            } }}
-                                        </span>
-                                        <span class="text-xs text-slate-400">{{ $form->created_at?->format('Y-m-d') }}</span>
-                                        <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}?print=1" target="_blank" rel="noopener" class="text-xs font-medium text-orange-700 hover:underline ml-auto">{{ __('common.print') }}</a>
-                                    </li>
-                                @endforeach
-                            </ul>
+                        <div class="space-y-4">
+                            @foreach ($savedForms as $visitDate => $forms)
+                                <div>
+                                    <p class="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                                        {{ __('clinical.visitDate') }}:
+                                        {{ $visitDate === '—' ? '—' : ClinicTime::formatInTz($visitDate, $timezone, ['dateStyle' => 'medium']) }}
+                                    </p>
+                                    <ul class="mt-1 space-y-2 text-sm">
+                                        @foreach ($forms as $form)
+                                            <li class="flex flex-wrap items-center gap-2">
+                                                <span class="text-slate-600">
+                                                    {{ match ($form->form_type) {
+                                                        'eye_prescription_card' => __('prescription.eyeCard'),
+                                                        'sick_leave' => __('prescription.sickLeave'),
+                                                        default => __('prescription.paper'),
+                                                    } }}
+                                                </span>
+                                                @if ($form->prescriber_name)
+                                                    <span class="text-xs text-slate-400">{{ $form->prescriber_name }}</span>
+                                                @endif
+                                                <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}"
+                                                   target="_blank" rel="noopener" class="ml-auto text-xs font-medium text-orange-700 hover:underline">{{ __('prescription.view') }}</a>
+                                                <a href="{{ route('prescriptions.show', ['patient' => $patient->id, 'prescription' => $form->id]) }}?print=1"
+                                                   target="_blank" rel="noopener" class="text-xs font-medium text-orange-700 hover:underline">{{ __('common.print') }}</a>
+                                                @if (auth()->user()?->isDoctor() && (string) $form->prescriber_user_id === (string) auth()->id())
+                                                    <a href="{{ route('prescriptions.edit', ['patient' => $patient->id, 'prescription' => $form->id]) }}"
+                                                       class="text-xs font-medium text-slate-600 hover:underline">{{ __('common.edit') }}</a>
+                                                @endif
+                                            </li>
+                                        @endforeach
+                                    </ul>
+                                </div>
+                            @endforeach
                         </div>
                     @endif
                 </div>

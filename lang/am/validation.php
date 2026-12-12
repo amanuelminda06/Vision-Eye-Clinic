@@ -65,4 +65,6 @@ return [
     'insufficientStock' => 'ለዚህ እቃ ያለው የእቃ ቤት መጠን በቂ አይደለም።',
     'inventoryUnavailable' => 'ይህ እቃ ተበላሽቷል ወይም ጊዜው አልፏል እና ሊሸጥ አይችልም።',
     'inventoryMissing' => 'ይህ የ IMS እቃ ከአሁን በኋላ የለም።',
+    'signatureInvalidType' => 'ፊርማው PNG ወይም JPEG ምስል መሆን አለበት',
+    'signatureTooLarge' => 'ፊርማው 1 MB ወይም ከዚያ በታች መሆን አለበት',
 ];

@@ -65,4 +65,6 @@ return [
     'insufficientStock' => 'Not enough stock for this item.',
     'inventoryUnavailable' => 'This item is damaged or expired and cannot be sold.',
     'inventoryMissing' => 'This IMS item no longer exists.',
+    'signatureInvalidType' => 'Signature must be a PNG or JPEG image',
+    'signatureTooLarge' => 'Signature must be 1 MB or smaller',
 ];
