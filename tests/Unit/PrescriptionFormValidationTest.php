@@ -218,28 +218,49 @@ class PrescriptionFormValidationTest extends TestCase
         $this->assertNull($result['values']);
     }
 
-    public function test_sick_leave_requires_free_text_and_stores_nothing_else(): void
+    public function test_sick_leave_requires_structured_fields_and_stores_them(): void
     {
         $missing = PrescriptionFormValidation::validate(PrescriptionForm::TYPE_SICK_LEAVE, [
-            'text' => '   ',
+            'date' => '',
+            'diagnosis' => '   ',
+            'fromDate' => '',
+            'toDate' => '',
+            'reason' => '',
         ]);
-        $this->assertSame('required', $missing['fields']['text']);
+        $this->assertSame('required', $missing['fields']['date']);
+        $this->assertSame('required', $missing['fields']['diagnosis']);
+        $this->assertSame('required', $missing['fields']['fromDate']);
+        $this->assertSame('required', $missing['fields']['toDate']);
+        $this->assertSame('required', $missing['fields']['reason']);
         $this->assertNull($missing['values']);
 
-        $tooLong = PrescriptionFormValidation::validate(PrescriptionForm::TYPE_SICK_LEAVE, [
-            'text' => str_repeat('a', PrescriptionFormValidation::MAX_TEXT_CHARS + 1),
+        $badRange = PrescriptionFormValidation::validate(PrescriptionForm::TYPE_SICK_LEAVE, [
+            'date' => '2026-12-10',
+            'diagnosis' => 'Conjunctivitis',
+            'fromDate' => '2026-12-12',
+            'toDate' => '2026-12-10',
+            'reason' => 'Rest needed',
         ]);
-        $this->assertSame('tooLong', $tooLong['fields']['text']);
+        $this->assertSame('invalidDateRange', $badRange['fields']['toDate']);
 
         $ok = PrescriptionFormValidation::validate(PrescriptionForm::TYPE_SICK_LEAVE, [
-            'text' => '  The patient is advised to rest for three days. ',
-            // A stale client also sends patient/visit data; it must be ignored.
-            'patientName' => 'Should Not Be Stored',
             'date' => '2026-12-10',
+            'patientName' => '  Grace Hopper ',
+            'age' => '30',
+            'sex' => 'Female',
+            'cardNo' => 'CARD-1',
+            'diagnosis' => ' Acute conjunctivitis ',
+            'fromDate' => '2026-12-10',
+            'toDate' => '2026-12-12',
+            'reason' => '  Rest for three days. ',
         ]);
 
         $this->assertSame([], $ok['fields']);
-        $this->assertSame(['text' => 'The patient is advised to rest for three days.'], $ok['values']);
+        $this->assertSame('Grace Hopper', $ok['values']['patientName']);
+        $this->assertSame('Acute conjunctivitis', $ok['values']['diagnosis']);
+        $this->assertSame('2026-12-10', $ok['values']['fromDate']);
+        $this->assertSame('2026-12-12', $ok['values']['toDate']);
+        $this->assertSame('Rest for three days.', $ok['values']['reason']);
     }
 
     public function test_an_unknown_form_type_falls_back_to_the_paper(): void

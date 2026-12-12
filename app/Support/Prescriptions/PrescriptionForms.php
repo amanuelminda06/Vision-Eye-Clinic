@@ -339,10 +339,28 @@ final class PrescriptionForms
         $this->rule($w, self::cx() - 116.0, $y, self::cx() + 116.0, 0.9, 0.2);
         $y -= 15.0;
         $w->writeTrackedTextAt('SICK LEAVE / LEAVE OF ABSENCE', self::cx(), $y, 7.8, 1.5, 'F1', 'center', self::LABEL_GRAY);
-        $y -= 40.0;
+        $y -= 28.0;
 
-        // The doctor's free-text certificate.
-        $this->paragraph($w, (string) ($d['text'] ?? ''), self::left(), $y, self::usable(), 10.2, 15.6);
+        $this->field($w, self::left(), $y, 'Date', (string) ($d['date'] ?? ''), 170.0);
+        $y -= 22.0;
+        $this->field($w, self::left(), $y, 'Patient name', (string) ($d['name'] ?? $d['patientName'] ?? ''), 320.0);
+        $this->field($w, self::left() + 340.0, $y, 'Card No.', (string) ($d['cardNo'] ?? ''), 150.0);
+        $y -= 22.0;
+        $this->field($w, self::left(), $y, 'Age', (string) ($d['age'] ?? ''), 90.0);
+        $this->field($w, self::left() + 120.0, $y, 'Sex', (string) ($d['sex'] ?? ''), 120.0);
+        $y -= 22.0;
+        $this->field($w, self::left(), $y, 'Diagnosis', (string) ($d['diagnosis'] ?? ''), 470.0);
+        $y -= 22.0;
+        $this->field($w, self::left(), $y, 'From', (string) ($d['fromDate'] ?? ''), 170.0);
+        $this->field($w, self::left() + 220.0, $y, 'To', (string) ($d['toDate'] ?? ''), 170.0);
+        $y -= 26.0;
+        $this->label($w, 'Reason', self::left(), $y);
+        $y -= 8.0;
+
+        $reason = trim((string) ($d['reason'] ?? ''));
+        $text = trim((string) ($d['text'] ?? ''));
+        $body = $reason !== '' ? $reason : $text;
+        $this->paragraph($w, $body, self::left(), $y, self::usable(), 10.2, 15.6);
 
         // Prescriber's block + signature, anchored near the foot of the page.
         $this->rule($w, self::left(), 232.0, self::right(), 0.4, 0.78);

@@ -342,17 +342,49 @@ final class PrescriptionFormValidation
     private static function sickLeave(array $raw): array
     {
         $fields = [];
-        $text = trim((string) ($raw['text'] ?? ''));
 
-        if ($text === '') {
-            $fields['text'] = 'required';
-        } elseif (mb_strlen($text, 'UTF-8') > self::MAX_TEXT_CHARS) {
-            $fields['text'] = 'tooLong';
+        $date = trim((string) ($raw['date'] ?? ''));
+        if ($date === '' || ! self::isValidDate($date)) {
+            $fields['date'] = $date === '' ? 'required' : 'invalidDate';
+        }
+
+        $fromDate = trim((string) ($raw['fromDate'] ?? ''));
+        if ($fromDate === '' || ! self::isValidDate($fromDate)) {
+            $fields['fromDate'] = $fromDate === '' ? 'required' : 'invalidDate';
+        }
+
+        $toDate = trim((string) ($raw['toDate'] ?? ''));
+        if ($toDate === '' || ! self::isValidDate($toDate)) {
+            $fields['toDate'] = $toDate === '' ? 'required' : 'invalidDate';
+        }
+
+        $diagnosis = self::text($raw['diagnosis'] ?? '', self::MAX_DIAGNOSIS_CHARS, 'diagnosis', $fields, true);
+        $reason = self::text($raw['reason'] ?? '', self::MAX_TEXT_CHARS, 'reason', $fields, true);
+
+        $patientName = self::text($raw['patientName'] ?? '', self::MAX_NAME_CHARS, 'patientName', $fields);
+        $age = self::text($raw['age'] ?? '', self::MAX_SHORT_CHARS, 'age', $fields);
+        $sex = self::text($raw['sex'] ?? '', 16, 'sex', $fields);
+        $cardNo = self::text($raw['cardNo'] ?? '', self::MAX_SHORT_CHARS, 'cardNo', $fields);
+        $text = self::text($raw['text'] ?? '', self::MAX_TEXT_CHARS, 'text', $fields);
+
+        if ($fromDate !== '' && $toDate !== '' && self::isValidDate($fromDate) && self::isValidDate($toDate) && strcmp($toDate, $fromDate) < 0) {
+            $fields['toDate'] = 'invalidDateRange';
         }
 
         return [
             'fields' => $fields,
-            'values' => $fields === [] ? ['text' => $text] : null,
+            'values' => $fields === [] ? [
+                'date' => $date,
+                'patientName' => $patientName,
+                'age' => $age,
+                'sex' => $sex,
+                'cardNo' => $cardNo,
+                'diagnosis' => $diagnosis,
+                'fromDate' => $fromDate,
+                'toDate' => $toDate,
+                'reason' => $reason,
+                'text' => $text,
+            ] : null,
         ];
     }
 

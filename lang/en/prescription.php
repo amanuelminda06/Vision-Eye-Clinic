@@ -183,4 +183,7 @@ return [
     'ocularDoctor' => 'Doctor',
     'ocularImpressionBy' => 'Impression by Dr.',
     'ocularPrintNote' => 'This form is viewable on the visit only and is not printed.',
+    'fromDate' => 'From date',
+    'toDate' => 'To date',
+    'reason' => 'Reason',
 ];

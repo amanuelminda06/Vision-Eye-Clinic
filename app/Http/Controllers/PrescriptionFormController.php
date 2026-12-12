@@ -462,7 +462,18 @@ class PrescriptionFormController extends Controller
         };
 
         if ($formType === PrescriptionForm::TYPE_SICK_LEAVE) {
-            return ['text' => ''];
+            return [
+                'date' => now()->toDateString(),
+                'patientName' => (string) $patient->full_name,
+                'age' => $patient->age === null ? '' : (string) $patient->age,
+                'sex' => $sexLabel,
+                'cardNo' => (string) ($patient->system_id ?? ''),
+                'diagnosis' => '',
+                'fromDate' => '',
+                'toDate' => '',
+                'reason' => '',
+                'text' => '',
+            ];
         }
 
         if ($formType === PrescriptionForm::TYPE_OCULAR_MOTILITY) {

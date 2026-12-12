@@ -178,7 +178,15 @@ class PrescriptionFormsTest extends TestCase
     private function sickPayload(array $overrides = []): array
     {
         return array_merge([
-            'text' => 'The patient is advised to rest for three days.',
+            'date' => '2026-12-10',
+            'patientName' => 'Sick Leave Patient',
+            'age' => '30',
+            'sex' => 'Female',
+            'cardNo' => 'CARD-1',
+            'diagnosis' => 'Acute conjunctivitis',
+            'fromDate' => '2026-12-10',
+            'toDate' => '2026-12-12',
+            'reason' => 'The patient is advised to rest for three days.',
         ], $overrides);
     }
 
@@ -225,10 +233,10 @@ class PrescriptionFormsTest extends TestCase
             ->count());
     }
 
-    public function test_the_sick_leave_form_pulls_no_patient_or_visit_data(): void
+    public function test_the_sick_leave_form_prefills_basic_info_and_shows_structured_fields(): void
     {
         $doctor = $this->doctor();
-        $patient = $this->createPatient(['full_name' => 'Sick Leave Secret Patient']);
+        $patient = $this->createPatient(['full_name' => 'Sick Leave Patient', 'sex' => 'FEMALE']);
         $visit = $this->visitFor($patient);
 
         $html = (string) $this->actingAs($doctor['user'])
@@ -236,10 +244,13 @@ class PrescriptionFormsTest extends TestCase
             ->assertOk()
             ->getContent();
 
-        $this->assertStringNotContainsString('Sick Leave Secret Patient', $html);
-        $this->assertStringNotContainsString('name="patientName"', $html);
-        $this->assertStringNotContainsString('<input type="hidden" name="visit" ', $html);
-        $this->assertStringContainsString('name="text"', $html);
+        $this->assertStringContainsString('Sick Leave Patient', $html);
+        $this->assertStringContainsString('name="patientName"', $html);
+        $this->assertStringContainsString('name="diagnosis"', $html);
+        $this->assertStringContainsString('name="fromDate"', $html);
+        $this->assertStringContainsString('name="toDate"', $html);
+        $this->assertStringContainsString('name="reason"', $html);
+        $this->assertStringContainsString('name="date"', $html);
     }
 
     public function test_a_visit_from_another_patient_is_rejected_when_opening_a_form(): void
@@ -396,7 +407,7 @@ class PrescriptionFormsTest extends TestCase
         $this->assertStringContainsString('NEAR PD', $pdf);
     }
 
-    public function test_a_doctor_saves_the_sick_leave_free_text(): void
+    public function test_a_doctor_saves_the_sick_leave_form(): void
     {
         $doctor = $this->doctor();
         $patient = $this->createPatient(['full_name' => 'Sick Leave Secret Patient']);
@@ -405,22 +416,25 @@ class PrescriptionFormsTest extends TestCase
         $this->actingAs($doctor['user'])
             ->post($this->storeUrl($patient, PrescriptionForm::TYPE_SICK_LEAVE), $this->sickPayload([
                 'visit' => $visit->id,
+                'patientName' => 'Sick Leave Secret Patient',
             ]))
             ->assertSessionHas('status');
 
         $form = PrescriptionForm::sole();
         $this->assertSame(PrescriptionForm::TYPE_SICK_LEAVE, $form->form_type);
-        $this->assertSame(['text' => 'The patient is advised to rest for three days.'], $form->form_data);
+        $this->assertSame('Acute conjunctivitis', $form->form_data['diagnosis']);
+        $this->assertSame('2026-12-10', $form->form_data['fromDate']);
+        $this->assertSame('2026-12-12', $form->form_data['toDate']);
+        $this->assertSame('The patient is advised to rest for three days.', $form->form_data['reason']);
 
         $pdf = (string) Storage::get($form->pdf_key);
         $this->assertStringContainsString('MEDICAL CERTIFICATE', $pdf);
-        // The PDF writer emits each word as its own run, so match word by word.
         $this->assertStringContainsString('advised', $pdf);
         $this->assertStringContainsString('rest', $pdf);
         $this->assertStringContainsString($doctor['staff']->full_name, $pdf);
         $this->assertStringContainsString($doctor['staff']->registration, $pdf);
-        // The certificate carries no patient data.
-        $this->assertStringNotContainsString('Sick Leave Secret Patient', $pdf);
+        $this->assertStringContainsString('Sick Leave Secret Patient', $pdf);
+        $this->assertStringContainsString('Acute conjunctivitis', $pdf);
     }
 
     // ------------------------------------------------------------------

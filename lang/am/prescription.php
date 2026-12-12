@@ -183,4 +183,7 @@ return [
     'ocularDoctor' => 'ዶክተር',
     'ocularImpressionBy' => 'ግንዛቤ ያደረገው ዶክተር',
     'ocularPrintNote' => 'ይህ ቅጽ በተመሌ ጊዜ ብቻ ይታያል፤ አይታተምም።',
+    'fromDate' => 'ከ ቀን',
+    'toDate' => 'እስከ ቀን',
+    'reason' => 'ምክንያት',
 ];

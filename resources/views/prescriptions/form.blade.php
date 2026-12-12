@@ -880,11 +880,52 @@
             @endif
 
             @if ($isSickLeave)
-                <div>
-                    <label class="label" for="form-text">{{ __('prescription.text') }}</label>
-                    <textarea class="input-field min-h-64" id="form-text" name="text" rows="12" maxlength="{{ PrescriptionFormValidation::MAX_TEXT_CHARS }}" required>{{ $v('text') }}</textarea>
-                    <p class="mt-1 text-xs text-slate-500">{{ __('prescription.textHint') }}</p>
-                    @error('text')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div>
+                        <label class="label" for="form-date">{{ __('prescription.date') }}</label>
+                        <input class="input-field" id="form-date" name="date" type="date" value="{{ $v('date') }}">
+                        @error('date')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label" for="form-card-no">{{ __('prescription.cardNo') }}</label>
+                        <input class="input-field" id="form-card-no" name="cardNo" type="text" maxlength="{{ PrescriptionFormValidation::MAX_SHORT_CHARS }}" value="{{ $v('cardNo') }}">
+                        @error('cardNo')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="label" for="form-patient-name">{{ __('prescription.patientName') }}</label>
+                        <input class="input-field" id="form-patient-name" name="patientName" type="text" maxlength="{{ PrescriptionFormValidation::MAX_NAME_CHARS }}" value="{{ $v('patientName') }}">
+                        @error('patientName')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label" for="form-age">{{ __('prescription.age') }}</label>
+                        <input class="input-field" id="form-age" name="age" type="text" maxlength="{{ PrescriptionFormValidation::MAX_SHORT_CHARS }}" value="{{ $v('age') }}">
+                        @error('age')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label" for="form-sex">{{ __('prescription.sex') }}</label>
+                        <input class="input-field" id="form-sex" name="sex" type="text" maxlength="16" value="{{ $v('sex') }}">
+                        @error('sex')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="label" for="form-diagnosis">{{ __('prescription.diagnosis') }}</label>
+                        <input class="input-field" id="form-diagnosis" name="diagnosis" type="text" maxlength="{{ PrescriptionFormValidation::MAX_DIAGNOSIS_CHARS }}" value="{{ $v('diagnosis') }}" required>
+                        @error('diagnosis')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label" for="form-from-date">{{ __('prescription.fromDate') }}</label>
+                        <input class="input-field" id="form-from-date" name="fromDate" type="date" value="{{ $v('fromDate') }}" required>
+                        @error('fromDate')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div>
+                        <label class="label" for="form-to-date">{{ __('prescription.toDate') }}</label>
+                        <input class="input-field" id="form-to-date" name="toDate" type="date" value="{{ $v('toDate') }}" required>
+                        @error('toDate')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="label" for="form-reason">{{ __('prescription.reason') }}</label>
+                        <textarea class="input-field min-h-28" id="form-reason" name="reason" rows="4" maxlength="{{ PrescriptionFormValidation::MAX_TEXT_CHARS }}" required>{{ $v('reason') !== '' ? $v('reason') : $v('text') }}</textarea>
+                        @error('reason')<p class="mt-1 text-xs font-medium text-red-600">{{ $tv($message) }}</p>@enderror
+                    </div>
                 </div>
             @endif
 
