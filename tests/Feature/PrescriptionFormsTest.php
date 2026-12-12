@@ -733,27 +733,28 @@ class PrescriptionFormsTest extends TestCase
         $this->assertSame(DoctorSignature::urlForKey($oldKey), $log->old_json['signatureUrl']);
     }
 
-    public function test_only_the_doctor_may_upload_their_own_signature(): void
+    public function test_only_the_owner_or_the_staff_member_may_upload_their_signature(): void
     {
         $doctor = $this->doctor([], false);
         $otherDoctor = $this->doctor();
         $owner = $this->createUser(['role' => Roles::OWNER]);
 
-        // The OWNER may edit any staff record but may not set a signature.
+        // The OWNER may manage a staff record's signature from HRM.
         $this->actingAs($owner)
             ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
                 'signature' => UploadedFile::fake()->createWithContent('signature.jpg', $this->jpegBytes()),
             ]))
-            ->assertForbidden();
-        $this->assertNull($doctor['staff']->fresh()->signature_url);
+            ->assertRedirect('/staff');
+        $this->assertNotNull($doctor['staff']->fresh()->signature_url);
 
-        // A doctor may not set a colleague's signature.
+        // A doctor/staff member may not set a colleague's signature.
+        $target = $this->doctor([], false);
         $this->actingAs($otherDoctor['user'])
-            ->post("/staff/{$doctor['staff']->id}", $this->staffPayload($doctor['staff'], [
+            ->post("/staff/{$target['staff']->id}", $this->staffPayload($target['staff'], [
                 'signature' => UploadedFile::fake()->createWithContent('signature.jpg', $this->jpegBytes()),
             ]))
             ->assertForbidden();
-        $this->assertNull($doctor['staff']->fresh()->signature_url);
+        $this->assertNull($target['staff']->fresh()->signature_url);
     }
 
     public function test_a_signature_must_be_png_or_jpg(): void
@@ -788,7 +789,7 @@ class PrescriptionFormsTest extends TestCase
         $this->assertNull($result['values']);
     }
 
-    public function test_a_signature_is_served_only_to_its_doctor_or_the_owner(): void
+    public function test_a_signature_is_served_to_authorized_staff_and_owner(): void
     {
         $doctor = $this->doctor();
         $otherDoctor = $this->doctor();
@@ -799,7 +800,7 @@ class PrescriptionFormsTest extends TestCase
 
         $this->actingAs($doctor['user'])->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
         $this->actingAs($owner)->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
-        $this->actingAs($otherDoctor['user'])->get($url)->assertForbidden();
+        $this->actingAs($otherDoctor['user'])->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
         $this->actingAs($plainStaff)->get($url)->assertForbidden();
 
         $this->actingAs($owner)

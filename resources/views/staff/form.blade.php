@@ -6,9 +6,10 @@
     $old = fn (string $key, $default = '') => old($key, $default);
     $tv = fn (?string $key) => $key === null ? null : field_error($key);
     $actor = auth()->user();
-    $ownDoctorRecord = $staff !== null
-        && $actor?->isDoctor()
+    $ownRecord = $staff !== null
+        && $actor?->staff_id !== null
         && (string) $actor->staff_id === (string) $staff->id;
+    $canManageSignature = $staff !== null && ($actor?->role === \App\Support\Roles::OWNER || $ownRecord);
 @endphp
 
 @section('content')
@@ -81,13 +82,11 @@
                 @error('photo')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror
             </div>
 
-            {{-- The doctor's own signature lives here, never on the patient
-                 record. The OWNER may view it; only the doctor may upload or
-                 replace it, and only on their own staff record. --}}
-            @if ($staff?->signature_url || $ownDoctorRecord)
+            {{-- Signature for staff (used automatically on prescription forms). --}}
+            @if ($staff !== null)
                 <div class="space-y-2 rounded-xl border border-slate-200 p-3">
                     <p class="text-sm font-medium text-slate-800">{{ __('staff.signature') }}</p>
-                    @if ($staff?->signature_url)
+                    @if ($staff->signature_url)
                         <div class="flex items-center gap-3">
                             <img src="{{ $staff->signature_url }}" alt="{{ __('staff.signature') }}" class="h-16 rounded border border-slate-200 bg-white object-contain px-2">
                             <a href="{{ $staff->signature_url }}" target="_blank" rel="noopener" class="text-xs font-medium text-orange-700 hover:underline">{{ __('staff.signatureView') }}</a>
@@ -96,9 +95,9 @@
                         <p class="text-xs text-slate-500">{{ __('staff.signatureNone') }}</p>
                     @endif
 
-                    @if ($ownDoctorRecord)
+                    @if ($canManageSignature)
                         <div>
-                            <label class="label" for="signature">{{ $staff?->signature_url ? __('staff.signatureReplace') : __('staff.signatureUpload') }}</label>
+                            <label class="label" for="signature">{{ $staff->signature_url ? __('staff.signatureReplace') : __('staff.signatureUpload') }}</label>
                             <input class="input-field" id="signature" name="signature" type="file" accept="image/png,image/jpeg">
                             <p class="mt-1 text-xs text-slate-500">{{ __('staff.signatureHint') }}</p>
                             @error('signature')<p class="text-xs text-red-600">{{ $tv($message) }}</p>@enderror

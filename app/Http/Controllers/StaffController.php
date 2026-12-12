@@ -133,11 +133,12 @@ class StaffController extends Controller
         return redirect('/staff')->with('status', __('users.updated'));
     }
 
-    /** GET /staff/{id} — the edit form (OWNER, or the doctor for their own record). */
+    /** GET /staff/{id} — the edit form (OWNER, or the staff member for their own record). */
     public function edit(string $id): Response
     {
         $actor = auth()->user();
-        $allowed = $actor->role === Roles::OWNER || ($actor->isDoctor() && (string) $actor->staff_id === (string) $id);
+        $ownRecord = $actor->staff_id !== null && (string) $actor->staff_id === (string) $id;
+        $allowed = $actor->role === Roles::OWNER || $ownRecord;
         if (! $allowed) {
             return redirect('/403');
         }
@@ -159,9 +160,9 @@ class StaffController extends Controller
     {
         $actor = $request->user();
 
-        // Mirror the edit form: the OWNER may change any record; a doctor may
-        // change only their own (which is where their signature lives).
-        $ownRecord = $actor->isDoctor() && (string) $actor->staff_id === (string) $id;
+        // The OWNER may change any record; a staff member may change their own
+        // record (where their signature lives).
+        $ownRecord = $actor->staff_id !== null && (string) $actor->staff_id === (string) $id;
         abort_unless($actor->role === Roles::OWNER || $ownRecord, 403);
 
         $staff = Staff::find($id);
@@ -193,15 +194,14 @@ class StaffController extends Controller
             }
         }
 
-        // A signature belongs to the doctor and is uploaded only by that
-        // doctor from their own staff record. The OWNER may view it but not
-        // set it on somebody else's behalf.
+        // A signature belongs to the staff member. The owner or the staff
+        // member themself may upload/replace it from the HRM staff record.
         $oldSignatureUrl = $staff->signature_url;
         $signatureUrl = $oldSignatureUrl;
 
         if ($request->hasFile('signature')) {
-            $ownRecord = $actor->isDoctor() && (string) $actor->staff_id === (string) $staff->id;
-            abort_unless($ownRecord, 403, 'Only the doctor can upload their own signature.');
+            $ownRecord = $actor->staff_id !== null && (string) $actor->staff_id === (string) $staff->id;
+            abort_unless($actor->role === Roles::OWNER || $ownRecord, 403, 'You may not upload this signature.');
 
             $signatureUrl = $this->storeSignature($request);
 

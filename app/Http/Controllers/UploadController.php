@@ -106,7 +106,8 @@ class UploadController extends Controller
         $actor = $request->user();
         $allowed = $actor !== null
             && ($actor->role === Roles::OWNER
-                || ($actor->isDoctor() && (string) $actor->staff_id === (string) $staff->id));
+                || $actor->isDoctor()
+                || ($actor->staff_id !== null && (string) $actor->staff_id === (string) $staff->id));
 
         abort_unless($allowed, 403);
 
