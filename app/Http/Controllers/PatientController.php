@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
-use App\Models\ClinicalVisit;
 use App\Models\Patient;
+use App\Models\PrescriptionForm;
 use App\Models\Tag;
 use App\Support\Appointments\ApptQueries;
 use App\Support\Audit;
@@ -227,11 +227,18 @@ class PatientController extends Controller
 
         $payload = PatientTabs::load($tab, $patient->id);
 
-        // The three printable forms use the latest visit (dated) by default.
-        $latestVisit = ClinicalVisit::where('patient_id', $patient->id)
-            ->orderByDesc('visit_date')
+        // Saved forms are bucketed under the visit date they were prescribed
+        // for; reception and the owner may view/print them, never edit them.
+        // The ocular motility examination is viewable on the visit only, so
+        // it is not listed here.
+        $savedForms = PrescriptionForm::with('visit')
+            ->where('patient_id', $patient->id)
+            ->where('form_type', '!=', PrescriptionForm::TYPE_OCULAR_MOTILITY)
             ->orderByDesc('created_at')
-            ->first(['id', 'visit_date']);
+            ->get()
+            ->groupBy(fn (PrescriptionForm $form): string => $form->visit?->visit_date?->format('Y-m-d')
+                ?? $form->created_at?->format('Y-m-d')
+                ?? '—');
 
         $sickRows = $sickLeaveEnabled
             ? SickLeaveQueries::listForPatient($patient->id)
@@ -256,7 +263,7 @@ class PatientController extends Controller
             'sickLeaveEnabled' => $sickLeaveEnabled,
             'allergyBanner' => $allergyBanner,
             'canAccessClinical' => $canAccessClinical,
-            'latestVisit' => $latestVisit,
+            'savedForms' => $savedForms,
         ]);
     }
 

@@ -27,6 +27,7 @@ class PrescriptionForm extends Model
         'patient_id',
         'visit_id',
         'form_type',
+        'form_data',
         'pdf_key',
         'prescriber_user_id',
         'prescriber_name',
@@ -40,15 +41,20 @@ class PrescriptionForm extends Model
 
     public const TYPE_SICK_LEAVE = 'sick_leave';
 
+    /** Screen-only examination form: never rendered to PDF, never printed. */
+    public const TYPE_OCULAR_MOTILITY = 'ocular_motility';
+
     /** @return list<string> */
     public static function types(): array
     {
-        return [self::TYPE_EYE_PRESCRIPTION_CARD, self::TYPE_PRESCRIPTION_PAPER, self::TYPE_SICK_LEAVE];
+        return [self::TYPE_EYE_PRESCRIPTION_CARD, self::TYPE_PRESCRIPTION_PAPER, self::TYPE_SICK_LEAVE, self::TYPE_OCULAR_MOTILITY];
     }
 
     protected function casts(): array
     {
-        return [];
+        return [
+            'form_data' => 'array',
+        ];
     }
 
     public function patient(): BelongsTo

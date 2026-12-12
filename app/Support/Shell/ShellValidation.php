@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Shell;
 
 use App\Models\Staff;
+use App\Support\DoctorSignature;
 use App\Support\Phone;
 use App\Support\Roles;
 
@@ -24,6 +25,14 @@ final class ShellValidation
         'image/png' => 'png',
         'image/jpeg' => 'jpg',
         'image/webp' => 'webp',
+    ];
+
+    public const MAX_SIGNATURE_BYTES = DoctorSignature::MAX_BYTES;
+
+    /** @var array<string, string> */
+    public const SIGNATURE_EXTENSIONS = [
+        'image/png' => 'png',
+        'image/jpeg' => 'jpg',
     ];
 
     /**
@@ -125,9 +134,10 @@ final class ShellValidation
      *
      * @param  array<string, mixed>  $values
      * @param  array{mimeType: string, size: int}|null  $photo
+     * @param  array{mimeType: string, size: int}|null  $signature
      * @return array{values: array<string, mixed>|null, fields: array<string, string>}
      */
-    public static function staffForm(array $values, ?array $photo = null): array
+    public static function staffForm(array $values, ?array $photo = null, ?array $signature = null): array
     {
         $fields = [];
 
@@ -172,6 +182,14 @@ final class ShellValidation
             }
         }
 
+        if ($signature !== null) {
+            if (! array_key_exists($signature['mimeType'], self::SIGNATURE_EXTENSIONS)) {
+                $fields['signature'] = 'signatureInvalidType';
+            } elseif ($signature['size'] > self::MAX_SIGNATURE_BYTES) {
+                $fields['signature'] = 'signatureTooLarge';
+            }
+        }
+
         if ($fields !== []) {
             return ['values' => null, 'fields' => $fields];
         }
@@ -199,6 +217,16 @@ final class ShellValidation
         }
 
         return self::PHOTO_EXTENSIONS[$mimeType] ?? null;
+    }
+
+    /** The signature extension (PNG/JPG only) for a MIME type. */
+    public static function signatureExtension(?string $mimeType): ?string
+    {
+        if ($mimeType === null) {
+            return null;
+        }
+
+        return self::SIGNATURE_EXTENSIONS[$mimeType] ?? null;
     }
 
     /**

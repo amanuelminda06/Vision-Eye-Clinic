@@ -106,12 +106,12 @@ Route::middleware(['auth', 'password.changed'])->group(function () {
     // `{id}` so the static route wins.
     Route::get('/staff/new', [StaffController::class, 'create'])->name('staff.create');
     Route::get('/staff/{id}', [StaffController::class, 'edit'])->name('staff.edit');
+    Route::post('/staff/{id}', [StaffController::class, 'update'])->name('staff.update');
 
-    // The three printable patient forms, rendered on demand for whatever
-    // visit is picked (latest by default). OWNER, RECEPTION and doctors may
-    // print; the controller enforces it.
-    Route::get('/patients/{patient}/forms/{form}', [PrescriptionFormController::class, 'print'])
-        ->where('form', '[a-z_]+')->name('prescriptions.print');
+    // Private doctor signature images (HR). The controller lets the OWNER
+    // view any signature and a doctor view their own only.
+    Route::get('/staff-signatures/{key}', [UploadController::class, 'staffSignature'])
+        ->where('key', '[A-Za-z0-9][A-Za-z0-9._-]*')->name('staff.signature');
 
     // Saved prescription forms: view / print (OWNER, RECEPTION or a doctor).
     Route::get('/patients/{patient}/prescriptions/{prescription}', [PrescriptionFormController::class, 'show'])
@@ -177,7 +177,19 @@ Route::middleware(['auth', 'password.changed', 'clinical'])->group(function () {
     Route::post('/patients/{id}/clinical/profile', [ClinicalRecordController::class, 'saveProfile'])->name('clinical.profile.save');
     Route::post('/patients/{id}/clinical/visits', [ClinicalRecordController::class, 'storeVisit'])->name('clinical.visits.store');
     Route::post('/patients/{id}/clinical/visits/{visitId}', [ClinicalRecordController::class, 'updateVisit'])->name('clinical.visits.update');
-    Route::post('/patients/{id}/clinical/visits/{visitId}/prescriptions', [PrescriptionFormController::class, 'store'])->name('clinical.prescriptions.store');
+
+    // The patient forms. Opening one is a plain GET that writes
+    // nothing; only the form's own Save (POST) creates a saved record.
+    // The ocular motility form is screen-only: it has no PDF and is
+    // viewable on the visit only.
+    Route::get('/patients/{patient}/forms/{form}', [PrescriptionFormController::class, 'create'])
+        ->where('form', '[a-z_]+')->name('prescriptions.create');
+    Route::post('/patients/{patient}/forms/{form}', [PrescriptionFormController::class, 'store'])
+        ->where('form', '[a-z_]+')->name('prescriptions.store');
+    Route::get('/patients/{patient}/prescriptions/{prescription}/edit', [PrescriptionFormController::class, 'edit'])
+        ->name('prescriptions.edit');
+    Route::post('/patients/{patient}/prescriptions/{prescription}', [PrescriptionFormController::class, 'update'])
+        ->name('prescriptions.update');
 });
 
 /*
@@ -320,7 +332,6 @@ Route::middleware(['auth', 'password.changed', 'role:OWNER'])->group(function ()
 
     Route::get('/staff', [StaffController::class, 'index'])->name('staff.index');
     Route::post('/staff', [StaffController::class, 'store'])->name('staff.store');
-    Route::post('/staff/{id}', [StaffController::class, 'update'])->name('staff.update');
     Route::post('/staff/{id}/status', [StaffController::class, 'setStatus'])->name('staff.status');
 
     Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');

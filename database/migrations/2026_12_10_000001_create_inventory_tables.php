@@ -105,8 +105,7 @@ return new class extends Migration
         $driver = Schema::getConnection()->getDriverName();
         if ($driver === 'mysql') {
             DB::statement('ALTER TABLE sale_lines DROP FOREIGN KEY sale_lines_inventory_item_id_foreign');
-        }
-        if ($driver !== 'sqlite') {
+        } elseif ($driver !== 'sqlite') {
             Schema::table('sale_lines', function (Blueprint $table): void {
                 $table->dropForeign(['inventory_item_id']);
             });

@@ -65,7 +65,6 @@ class ClinicalRecordController extends Controller
             'profile' => $patient->clinicalProfile,
             'visits' => $visits,
             'editing' => $editing,
-            'treatmentRows' => $this->treatmentRows($editing),
             'timezone' => $timezone,
             'today' => $today,
         ]);
@@ -79,6 +78,10 @@ class ClinicalRecordController extends Controller
         $validated = ClinicalValidation::profile([
             'medicalHistory' => (string) $request->input('medicalHistory', ''),
             'allergies' => (string) $request->input('allergies', ''),
+            'hpnYes' => (string) $request->input('hpnYes', ''),
+            'hpnDetails' => (string) $request->input('hpnDetails', ''),
+            'dmYes' => (string) $request->input('dmYes', ''),
+            'dmDetails' => (string) $request->input('dmDetails', ''),
         ]);
 
         if ($validated['fields'] !== []) {
@@ -94,6 +97,10 @@ class ClinicalRecordController extends Controller
                 'patient_id' => $patient->id,
                 'medical_history' => $values['medicalHistory'],
                 'allergies' => $values['allergies'],
+                'hpn_yes' => $values['hpnYes'],
+                'hpn_details' => $values['hpnDetails'],
+                'dm_yes' => $values['dmYes'],
+                'dm_details' => $values['dmDetails'],
                 'created_by' => $request->user()->id,
                 'updated_by' => $request->user()->id,
             ]);
@@ -101,6 +108,10 @@ class ClinicalRecordController extends Controller
             $profile->fill([
                 'medical_history' => $values['medicalHistory'],
                 'allergies' => $values['allergies'],
+                'hpn_yes' => $values['hpnYes'],
+                'hpn_details' => $values['hpnDetails'],
+                'dm_yes' => $values['dmYes'],
+                'dm_details' => $values['dmDetails'],
                 'updated_by' => $request->user()->id,
             ])->save();
         }
@@ -195,75 +206,29 @@ class ClinicalRecordController extends Controller
     private function visitInput(Request $request): array
     {
         $keys = [
-            'visitDate', 'chiefComplaint', 'hpnYes', 'hpnDetails', 'dmYes', 'dmDetails',
+            'visitDate', 'chiefComplaint',
             'vaUnaidedOd', 'vaUnaidedOs',
-            'arOdSphere', 'arOdCylinder', 'arOdAxis', 'arOsSphere', 'arOsCylinder', 'arOsAxis',
-            'lensometerOdSphere', 'lensometerOdCylinder', 'lensometerOdAxis', 'lensometerOsSphere', 'lensometerOsCylinder', 'lensometerOsAxis',
-            'aidedVaOd', 'aidedVaOs', 'pdMm',
+            'lensometerOdSphere', 'lensometerOdCylinder', 'lensometerOdAxis',
+            'lensometerOsSphere', 'lensometerOsCylinder', 'lensometerOsAxis',
+            'arOdSphere', 'arOdCylinder', 'arOdAxis',
+            'arOsSphere', 'arOsCylinder', 'arOsAxis',
+            'aidedVaOd', 'aidedVaOs',
+            'pdMm', 'pdNearMm',
+            'addOd', 'addOs',
             'iopOd', 'iopOs',
-            'extLidsOd', 'extLidsOs', 'extConjunctivaOd', 'extConjunctivaOs', 'extCorneaOd', 'extCorneaOs', 'extAcOd', 'extAcOs', 'extPupilOd', 'extPupilOs', 'extLensOd', 'extLensOs',
             'fundusOd', 'fundusOs',
-            'assessment', 'addOd', 'addOs',
-            'rxOdSphere', 'rxOdCylinder', 'rxOdAxis', 'rxOsSphere', 'rxOsCylinder', 'rxOsAxis',
-            'rxDrugs', 'notes',
-            'sickLeaveFrom', 'sickLeaveTo', 'sickLeaveReason',
+            'extLidsOd', 'extLidsOs', 'extConjunctivaOd', 'extConjunctivaOs',
+            'extCorneaOd', 'extCorneaOs', 'extAcOd', 'extAcOs',
+            'extPupilOd', 'extPupilOs', 'extLensOd', 'extLensOs',
+            'assessment', 'notes',
         ];
+
         $input = [];
         foreach ($keys as $key) {
             $input[$key] = (string) $request->input($key, '');
         }
 
-        $treatments = $request->input('treatments', []);
-        $input['treatments'] = is_array($treatments) ? $treatments : [];
-
         return $input;
-    }
-
-    /**
-     * Rows for the treatment-given editor: what the user just submitted when
-     * validation bounced the form, else the edited visit's lines, else a
-     * legacy free-text Rx split one line per drug, else one blank line.
-     *
-     * @return list<array<string, string>>
-     */
-    private function treatmentRows(?ClinicalVisit $editing): array
-    {
-        $blank = array_fill_keys(array_keys(ClinicalValidation::TREATMENT_FIELDS), '');
-
-        $old = old('treatments');
-        if (is_array($old) && $old !== []) {
-            $rows = [];
-            foreach ($old as $row) {
-                $rows[] = is_array($row)
-                    ? array_map(static fn (mixed $v): string => is_scalar($v) ? (string) $v : '', array_merge($blank, array_intersect_key($row, $blank)))
-                    : $blank;
-            }
-
-            return $rows === [] ? [$blank] : $rows;
-        }
-
-        if ($editing !== null && is_array($editing->treatments) && $editing->treatments !== []) {
-            return array_map(
-                static fn (mixed $row): array => is_array($row)
-                    ? array_map(static fn (mixed $v): string => is_scalar($v) ? (string) $v : '', array_merge($blank, array_intersect_key($row, $blank)))
-                    : $blank,
-                $editing->treatments,
-            );
-        }
-
-        if ($editing !== null && trim((string) $editing->rx_drugs) !== '') {
-            $rows = [];
-            foreach (preg_split('/\r\n|\r|\n/', (string) $editing->rx_drugs) ?: [] as $line) {
-                $line = trim($line);
-                if ($line !== '') {
-                    $rows[] = array_merge($blank, ['drugName' => $line]);
-                }
-            }
-
-            return $rows === [] ? [$blank] : $rows;
-        }
-
-        return [$blank];
     }
 
     private function profileSnapshot(PatientClinicalProfile $profile): array
@@ -272,6 +237,10 @@ class ClinicalRecordController extends Controller
             'patientId' => $profile->patient_id,
             'medicalHistory' => $profile->medical_history,
             'allergies' => $profile->allergies,
+            'hpnYes' => $profile->hpn_yes,
+            'hpnDetails' => $profile->hpn_details,
+            'dmYes' => $profile->dm_yes,
+            'dmDetails' => $profile->dm_details,
         ];
     }
 
@@ -282,29 +251,30 @@ class ClinicalRecordController extends Controller
             'authorId' => $visit->author_id,
             'visitDate' => $visit->visit_date?->format('Y-m-d'),
             'chiefComplaint' => $visit->chief_complaint,
-            'hpnYes' => $visit->hpn_yes,
-            'hpnDetails' => $visit->hpn_details,
-            'dmYes' => $visit->dm_yes,
-            'dmDetails' => $visit->dm_details,
             'vaUnaidedOd' => $visit->va_unaided_od,
             'vaUnaidedOs' => $visit->va_unaided_os,
-            'arOdSphere' => $visit->ar_od_sphere,
-            'arOdCylinder' => $visit->ar_od_cylinder,
-            'arOdAxis' => $visit->ar_od_axis,
-            'arOsSphere' => $visit->ar_os_sphere,
-            'arOsCylinder' => $visit->ar_os_cylinder,
-            'arOsAxis' => $visit->ar_os_axis,
             'lensometerOdSphere' => $visit->lensometer_od_sphere,
             'lensometerOdCylinder' => $visit->lensometer_od_cylinder,
             'lensometerOdAxis' => $visit->lensometer_od_axis,
             'lensometerOsSphere' => $visit->lensometer_os_sphere,
             'lensometerOsCylinder' => $visit->lensometer_os_cylinder,
             'lensometerOsAxis' => $visit->lensometer_os_axis,
+            'arOdSphere' => $visit->ar_od_sphere,
+            'arOdCylinder' => $visit->ar_od_cylinder,
+            'arOdAxis' => $visit->ar_od_axis,
+            'arOsSphere' => $visit->ar_os_sphere,
+            'arOsCylinder' => $visit->ar_os_cylinder,
+            'arOsAxis' => $visit->ar_os_axis,
             'aidedVaOd' => $visit->aided_va_od,
             'aidedVaOs' => $visit->aided_va_os,
             'pdMm' => $visit->pd_mm,
+            'pdNearMm' => $visit->pd_near_mm,
+            'addOd' => $visit->add_od,
+            'addOs' => $visit->add_os,
             'iopOd' => $visit->iop_od,
             'iopOs' => $visit->iop_os,
+            'fundusOd' => $visit->fundus_od,
+            'fundusOs' => $visit->fundus_os,
             'extLidsOd' => $visit->ext_lids_od,
             'extLidsOs' => $visit->ext_lids_os,
             'extConjunctivaOd' => $visit->ext_conjunctiva_od,
@@ -317,23 +287,8 @@ class ClinicalRecordController extends Controller
             'extPupilOs' => $visit->ext_pupil_os,
             'extLensOd' => $visit->ext_lens_od,
             'extLensOs' => $visit->ext_lens_os,
-            'fundusOd' => $visit->fundus_od,
-            'fundusOs' => $visit->fundus_os,
             'assessment' => $visit->assessment,
-            'addOd' => $visit->add_od,
-            'addOs' => $visit->add_os,
-            'rxOdSphere' => $visit->rx_od_sphere,
-            'rxOdCylinder' => $visit->rx_od_cylinder,
-            'rxOdAxis' => $visit->rx_od_axis,
-            'rxOsSphere' => $visit->rx_os_sphere,
-            'rxOsCylinder' => $visit->rx_os_cylinder,
-            'rxOsAxis' => $visit->rx_os_axis,
-            'rxDrugs' => $visit->rx_drugs,
-            'treatments' => $visit->treatments,
             'notes' => $visit->notes,
-            'sickLeaveFrom' => $visit->sick_leave_from?->format('Y-m-d'),
-            'sickLeaveTo' => $visit->sick_leave_to?->format('Y-m-d'),
-            'sickLeaveReason' => $visit->sick_leave_reason,
         ];
     }
 

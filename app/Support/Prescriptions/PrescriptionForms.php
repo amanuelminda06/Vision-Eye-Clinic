@@ -130,10 +130,12 @@ final class PrescriptionForms
         $box = 8.6;
         $pitch = 40.0;
         $columnX = [self::left(), self::left() + 172.0, self::left() + 344.0];
+        $selectedLenses = is_array($d['lensOptions'] ?? null) ? $d['lensOptions'] : [];
         foreach (self::LENS_OPTIONS as $rowIndex => $row) {
             $rowY = $y - $rowIndex * $pitch;
             foreach ($row as $columnIndex => $label) {
-                $w->checkbox($columnX[$columnIndex], $rowY - 1.0, $box, false, 0.55, 0.35);
+                $checked = in_array($label, $selectedLenses, true);
+                $w->checkbox($columnX[$columnIndex], $rowY - 1.0, $box, $checked, 0.55, 0.35);
                 $w->writeTextAt($label, $columnX[$columnIndex] + 14.0, $rowY + 1.6, 8.6, 'F1');
             }
         }
@@ -144,6 +146,7 @@ final class PrescriptionForms
         $signY = 130.0;
         $this->label($w, 'Sign', self::left(), $signY);
         $this->rule($w, self::left() + 62.0, $signY - 3.0, self::left() + 320.0, 0.5, self::FIELD_RULE);
+        $this->signature($w, $d, self::left() + 66.0, $signY - 1.0, 240.0, 34.0);
 
         $this->footer($w, $d);
 
@@ -260,7 +263,10 @@ final class PrescriptionForms
         // Weight + card number, with the admission checkboxes on the right.
         $this->field($w, self::left(), $y, 'Weight', (string) ($d['weight'] ?? ''), 96.0);
         $this->field($w, self::left() + 116.0, $y, 'Card No', (string) ($d['cardNo'] ?? ''), 120.0);
-        $this->checkboxes($w, self::left() + 300.0, $y + 2.0, [['Inpatient', 'Outpatient'], ['Start', 'Refill']]);
+        $this->checkboxes($w, self::left() + 300.0, $y + 2.0, [
+            [['Inpatient', (bool) ($d['inpatient'] ?? false)], ['Outpatient', (bool) ($d['outpatient'] ?? false)]],
+            [['Start', (bool) ($d['start'] ?? false)], ['Refill', (bool) ($d['refill'] ?? false)]],
+        ]);
         $y -= 24.0;
 
         // Address block.
@@ -299,6 +305,7 @@ final class PrescriptionForms
 
         $this->label($w, 'Signature', self::left(), 118.0);
         $this->rule($w, self::left() + 104.0, 115.0, self::left() + 340.0, 0.5, self::FIELD_RULE);
+        $this->signature($w, $d, self::left() + 108.0, 117.0, 220.0, 34.0);
 
         // Side note, reading up the right edge as on the pad.
         $w->writeRotatedTextAt('see overleaf', self::right() + 9.0, 96.0, 90, 6.6, 'F1');
@@ -312,7 +319,13 @@ final class PrescriptionForms
     // Form 3 — Sick leave / medical certificate
     // ------------------------------------------------------------------
 
-    /** Medical certificate for sick leave (single page). */
+    /**
+     * Medical certificate for sick leave (single page).
+     *
+     * The certificate is free text typed by the doctor. It deliberately does
+     * not pull any patient or visit data — the clinic's letterhead, the
+     * doctor's own words and the prescriber's signature are all that print.
+     */
     public function sickLeave(array $d): string
     {
         $w = PdfWriter::make();
@@ -326,69 +339,12 @@ final class PrescriptionForms
         $this->rule($w, self::cx() - 116.0, $y, self::cx() + 116.0, 0.9, 0.2);
         $y -= 15.0;
         $w->writeTrackedTextAt('SICK LEAVE / LEAVE OF ABSENCE', self::cx(), $y, 7.8, 1.5, 'F1', 'center', self::LABEL_GRAY);
-        $y -= 30.0;
-
-        // Issue date and card number.
-        $this->fieldsRow($w, $y, [
-            ['Date', (string) ($d['date'] ?? ''), 1.0],
-            ['Card No', (string) ($d['cardNo'] ?? ''), 1.0],
-        ]);
-        $y -= 36.0;
-
-        $w->writeTextAt('To whom it may concern,', self::left(), $y, 10.4, 'F1');
-        $y -= 22.0;
-
-        // The certification sentence, with the patient's identifying details.
-        $name = trim((string) ($d['name'] ?? '')) ?: '—';
-        $cardNo = trim((string) ($d['cardNo'] ?? '')) ?: '—';
-        $age = trim((string) ($d['age'] ?? '')) ?: '—';
-        $sex = trim((string) ($d['sex'] ?? ''));
-        $like = $sex === '' || $sex === '—' ? '' : ' '.mb_strtolower($sex);
-        $examined = trim((string) ($d['date'] ?? '')) ?: '—';
-
-        $intro = "This is to certify that {$name}, Card No {$cardNo}, a {$age}-year-old{$like} patient, "
-            ."was examined at our clinic on {$examined}.";
-        $y = $this->paragraph($w, $intro, self::left(), $y, self::usable(), 9.8, 14.0);
-        $y -= 18.0;
-
-        // Diagnosis.
-        $this->label($w, 'Diagnosis (ICD Code No.)', self::left(), $y);
-        $y -= 16.0;
-        $y = $this->paragraph($w, (string) ($d['diagnosis'] ?? ''), self::left(), $y, self::usable(), 9.8, 14.0);
-        $this->rule($w, self::left(), $y + 4.0, self::right(), 0.4, 0.78);
-        $y -= 24.0;
-
-        // Reason for the leave.
-        $this->label($w, 'Reason for leave', self::left(), $y);
-        $y -= 16.0;
-        $y = $this->paragraph($w, (string) ($d['sickLeaveReason'] ?? ''), self::left(), $y, self::usable(), 9.8, 14.0);
-        $this->rule($w, self::left(), $y + 4.0, self::right(), 0.4, 0.78);
-        $y -= 26.0;
-
-        // The advised leave period.
-        $this->fieldsRow($w, $y, [
-            ['Sick leave from', (string) ($d['sickLeaveFrom'] ?? ''), 1.0],
-            ['to', (string) ($d['sickLeaveTo'] ?? ''), 1.0],
-            ['Total days', (string) ($d['sickLeaveDays'] ?? ''), 0.65],
-        ]);
-        $y -= 26.0;
-
-        $this->field($w, self::left(), $y, 'May resume duty on', (string) ($d['resumeDate'] ?? ''), 230.0);
-        $y -= 26.0;
-
-        $this->field($w, self::left(), $y, 'Issued on', (string) ($d['date'] ?? ''), 230.0);
         $y -= 40.0;
-        $this->paragraph(
-            $w,
-            'This certificate is issued at the patient\'s request and may be presented to any authority that requires it.',
-            self::left(),
-            $y,
-            self::usable(),
-            9.4,
-            13.0,
-        );
 
-        // Prescriber's block, anchored near the foot of the page.
+        // The doctor's free-text certificate.
+        $this->paragraph($w, (string) ($d['text'] ?? ''), self::left(), $y, self::usable(), 10.2, 15.6);
+
+        // Prescriber's block + signature, anchored near the foot of the page.
         $this->rule($w, self::left(), 232.0, self::right(), 0.4, 0.78);
         $this->label($w, 'Certified by', self::left(), 220.0);
         $this->field($w, self::left(), 196.0, 'Full name', (string) ($d['prescriberName'] ?? ''), 330.0);
@@ -397,6 +353,7 @@ final class PrescriptionForms
 
         $this->label($w, 'Signature', self::left(), 118.0);
         $this->rule($w, self::left() + 104.0, 115.0, self::left() + 340.0, 0.5, self::FIELD_RULE);
+        $this->signature($w, $d, self::left() + 108.0, 117.0, 220.0, 34.0);
 
         // Clinic stamp box, bottom right.
         $stampX = self::right() - 150.0;
@@ -857,12 +814,41 @@ final class PrescriptionForms
     {
         $box = 8.4;
         foreach ($rows as $rowIndex => $row) {
-            foreach ($row as $columnIndex => $text) {
+            foreach ($row as $columnIndex => $item) {
+                $text = is_array($item) ? (string) $item[0] : (string) $item;
+                $checked = is_array($item) ? (bool) ($item[1] ?? false) : false;
                 $bx = $x + $columnIndex * $columnGap;
                 $by = $y - $rowIndex * $rowGap;
-                $w->checkbox($bx, $by - 1.0, $box, false, 0.55, 0.35);
+                $w->checkbox($bx, $by - 1.0, $box, $checked, 0.55, 0.35);
                 $w->writeTextAt($text, $bx + $box + 5.0, $by + 1.6, 8.2, 'F1');
             }
+        }
+    }
+
+    /**
+     * Draw the doctor's uploaded signature above a signature rule. A missing
+     * or unreadable image leaves the line blank; it never blocks printing.
+     */
+    private function signature(PdfWriter $w, array $d, float $x, float $y, float $maxWidth, float $maxHeight): void
+    {
+        $bytes = $d['signatureImage'] ?? null;
+        if (! is_string($bytes) || $bytes === '') {
+            return;
+        }
+
+        try {
+            $name = $w->embedImage($bytes);
+            $size = $w->imageSize($name);
+            $ratio = $size['height'] > 0 ? $size['width'] / $size['height'] : 1.0;
+            $height = min($maxHeight, $maxWidth / max(0.01, $ratio));
+            $width = $height * $ratio;
+            if ($width > $maxWidth) {
+                $width = $maxWidth;
+                $height = $width / max(0.01, $ratio);
+            }
+            $w->drawImage($name, $x, $y, $width, $height);
+        } catch (\Throwable) {
+            // Fall through without a signature.
         }
     }
 

@@ -10,9 +10,11 @@ use App\Models\PrescriptionForm;
 use App\Models\Staff;
 use App\Support\Audit;
 use App\Support\Clinical\ClinicalQueries;
-use App\Support\Clinical\ClinicalValidation;
+use App\Support\ClinicTime;
+use App\Support\DoctorSignature;
 use App\Support\Patients\PatientQueries;
 use App\Support\Prescriptions\PrescriptionForms;
+use App\Support\Prescriptions\PrescriptionFormValidation;
 use App\Support\Roles;
 use App\Support\Settings;
 use App\Support\Storage;
@@ -22,22 +24,29 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The three printable patient forms: eye prescription card, prescription
- * paper and sick-leave medical certificate.
+ * The patient forms: Rx Drugs (prescription paper), Glasses (eye
+ * prescription card), Sick Leave (free text) and the Ocular Motility
+ * Examination (screen-only, never printed).
  *
- * - Anyone who may see the patient (OWNER, RECEPTION) or the clinical record
- *   (doctors) can print all three on demand from the patient/clinical pages.
- * - A doctor can additionally save a PDF copy under the visit; the prescriber
- *   name, qualification and registration are snapshotted from their staff
- *   record.
- * - Signature lines print blank — the doctor or the owner signs by hand.
- * - Printing, viewing and saving are audited. Forms never reach the public
- *   site, exports, SMS or campaigns.
+ * Opening a form never writes anything. The form's own Save button is the
+ * only action that creates a `prescription_forms` record, links it to the
+ * visit + patient and keeps the entered values in `form_data`. The printed
+ * PDF is rendered from `form_data` and the doctor's staff record, never from
+ * the visit note; the ocular motility form has no PDF and is viewable on the
+ * visit only.
+ *
+ * Only a doctor may prescribe, and only under their own login: the prescriber
+ * name, qualification and registration are snapshotted from their staff row,
+ * and their uploaded signature is drawn on the form. A doctor without a
+ * signature on file cannot save a form. Reception and the owner may view and
+ * print saved forms (the ocular motility form is view-only, never printed);
+ * every create, view, print, edit and signature change is
+ * audited. Forms never reach the public site, exports, SMS or campaigns.
  */
 class PrescriptionFormController extends Controller
 {
-    /** POST /patients/{patient}/clinical/visits/{visit}/prescriptions */
-    public function store(Request $request, string $patient, string $visit): RedirectResponse
+    /** GET /patients/{patient}/forms/{form} — the blank form (no write). */
+    public function create(Request $request, string $patient, string $form): Response
     {
         $actor = $request->user();
         abort_unless($actor->isDoctor(), 403, 'Only a doctor can prescribe.');
@@ -45,29 +54,90 @@ class PrescriptionFormController extends Controller
         $patientModel = PatientQueries::find($patient);
         abort_if($patientModel === null, 404);
 
-        $visitModel = ClinicalQueries::findVisit($visit);
-        abort_if($visitModel === null, 404);
-        if ((string) $visitModel->patient_id !== (string) $patientModel->id) {
-            abort(403, 'This visit does not belong to the patient.');
+        if (! in_array($form, PrescriptionForm::types(), true)) {
+            abort(404);
         }
 
-        $formType = (string) $request->input('form_type', '');
-        if (! in_array($formType, PrescriptionForm::types(), true)) {
-            return back()->withErrors(['form_type' => 'invalid']);
+        $visit = null;
+        $visitId = (string) $request->query('visit', '');
+        if ($visitId !== '') {
+            $visit = ClinicalQueries::findVisit($visitId);
+            abort_if($visit === null || (string) $visit->patient_id !== (string) $patientModel->id, 404);
+        }
+
+        $today = ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+        $visitDate = $visit?->visit_date?->format('Y-m-d')
+            ?? (string) $request->query('visitDate', $today);
+
+        $values = $this->blankValues($patientModel, $form);
+        $values['date'] = $visitDate;
+
+        return response()->view('prescriptions.form', [
+            'patient' => $patientModel,
+            'formType' => $form,
+            'values' => $values,
+            'visit' => $visit,
+            'visitDate' => $visitDate,
+            'form' => null,
+            'action' => route('prescriptions.store', ['patient' => $patientModel->id, 'form' => $form]),
+            'staff' => $actor->isDoctor() ? $actor->staff : null,
+            'signatureUrl' => $this->signatureUrl($actor->isDoctor() ? $actor->staff : null),
+            'isEditing' => false,
+            'readOnly' => false,
+        ]);
+    }
+
+    /** POST /patients/{patient}/forms/{form} — save the form (doctor only). */
+    public function store(Request $request, string $patient, string $form): RedirectResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->isDoctor(), 403, 'Only a doctor can prescribe.');
+
+        $patientModel = PatientQueries::find($patient);
+        abort_if($patientModel === null, 404);
+
+        if (! in_array($form, PrescriptionForm::types(), true)) {
+            return back()->withErrors(['form' => 'invalid'])->withInput();
         }
 
         $staff = $actor->staff;
         abort_if($staff === null, 403, 'Only a doctor can prescribe.');
 
-        $pdf = $this->render($patientModel, $visitModel, $staff, $formType);
+        $validated = PrescriptionFormValidation::validate($form, $request->all());
+        if ($validated['fields'] !== []) {
+            return back()->withErrors($validated['fields'])->withInput();
+        }
 
-        $pdfKey = 'prescription-form-'.(string) Str::uuid().'.pdf';
-        Storage::put($pdfKey, $pdf);
+        $values = $validated['values'];
 
-        $form = PrescriptionForm::create([
+        // The form itself is the record. It can only be saved under a doctor's
+        // own login when a signature is on file; check that before anything
+        // is written so a rejected save never leaves a visit behind.
+        if (! DoctorSignature::hasSignature($staff)) {
+            return back()->withErrors(['signature' => 'required'])->withInput();
+        }
+
+        // A form may be opened from a saved visit or from the new-visit form.
+        // In the latter case the visit date is used and, on the form's own
+        // Save, the visit it belongs to is created (or reused) so the record
+        // is always linked to a visit.
+        $visit = $this->resolveVisit($request, $patientModel, $values, $validated['fields']);
+        if ($validated['fields'] !== []) {
+            return back()->withErrors($validated['fields'])->withInput();
+        }
+
+        $pdfKey = null;
+        if ($form !== PrescriptionForm::TYPE_OCULAR_MOTILITY) {
+            $pdf = $this->render($patientModel, $visit, $form, $values, $staff);
+            $pdfKey = 'prescription-form-'.(string) Str::uuid().'.pdf';
+            Storage::put($pdfKey, $pdf);
+        }
+
+        $record = PrescriptionForm::create([
             'patient_id' => $patientModel->id,
-            'visit_id' => $visitModel->id,
-            'form_type' => $formType,
+            'visit_id' => $visit->id,
+            'form_type' => $form,
+            'form_data' => $values,
             'pdf_key' => $pdfKey,
             'prescriber_user_id' => $actor->id,
             'prescriber_name' => $staff->full_name,
@@ -77,63 +147,110 @@ class PrescriptionFormController extends Controller
 
         Audit::write(
             'PrescriptionForm',
-            $form->id,
+            $record->id,
             'PRESCRIPTION_FORM_CREATED',
             null,
-            $this->formSnapshot($form),
-            ['id' => $actor->id, 'name' => $actor->name],
+            $this->formSnapshot($record),
+            $this->actor($request),
         );
 
-        return back()->with('status', __('prescription.formGenerated'));
+        return $this->backToPatient($patientModel->id, $visit->id)->with('status', __('prescription.formSaved'));
     }
 
-    /**
-     * GET /patients/{patient}/forms/{form} — render any of the three forms on
-     * demand and open it for printing. `?visit=` picks a visit; the latest
-     * visit is used by default.
-     */
-    public function print(Request $request, string $patient, string $formType): Response
+    /** GET /patients/{patient}/prescriptions/{prescription}/edit — reopen a saved form. */
+    public function edit(Request $request, string $patient, string $prescription): Response
     {
         $actor = $request->user();
-        abort_unless(Roles::canManage($actor->role) || $actor->isDoctor(), 403, 'This action is not allowed for your role.');
+        abort_unless($actor->isDoctor(), 403, 'Only a doctor can prescribe.');
 
-        if (! in_array($formType, PrescriptionForm::types(), true)) {
-            abort(404);
-        }
+        $form = $this->findForm($patient, $prescription);
+        abort_unless((string) $form->prescriber_user_id === (string) $actor->id, 403, 'Only the prescriber can edit this form.');
 
-        $patientModel = PatientQueries::find($patient);
+        $patientModel = $form->patient;
         abort_if($patientModel === null, 404);
 
-        $visitId = (string) $request->query('visit', '');
-        $visit = $visitId !== ''
-            ? ClinicalQueries::findVisit($visitId)
-            : ClinicalVisit::with(['author.staff'])
-                ->where('patient_id', $patientModel->id)
-                ->orderByDesc('visit_date')
-                ->orderByDesc('created_at')
-                ->first();
+        $staff = $actor->staff;
+        abort_if($staff === null, 403, 'Only a doctor can prescribe.');
 
-        if ($visit === null || (string) $visit->patient_id !== (string) $patientModel->id) {
-            abort(404);
+        $values = is_array($form->form_data) ? $form->form_data : $this->blankValues($patientModel, $form->form_type);
+        $values['date'] = $values['date'] ?? $form->visit?->visit_date?->format('Y-m-d') ?? '';
+
+        return response()->view('prescriptions.form', [
+            'patient' => $patientModel,
+            'formType' => $form->form_type,
+            'values' => $values,
+            'visit' => $form->visit,
+            'visitDate' => $form->visit?->visit_date?->format('Y-m-d') ?? (string) ($values['date'] ?? ''),
+            'form' => $form,
+            'action' => route('prescriptions.update', ['patient' => $patientModel->id, 'prescription' => $form->id]),
+            'staff' => $staff,
+            'signatureUrl' => $this->signatureUrl($staff),
+            'isEditing' => true,
+            'readOnly' => false,
+        ]);
+    }
+
+    /** POST /patients/{patient}/prescriptions/{prescription} — re-save a form. */
+    public function update(Request $request, string $patient, string $prescription): RedirectResponse
+    {
+        $actor = $request->user();
+        abort_unless($actor->isDoctor(), 403, 'Only a doctor can prescribe.');
+
+        $form = $this->findForm($patient, $prescription);
+        abort_unless((string) $form->prescriber_user_id === (string) $actor->id, 403, 'Only the prescriber can edit this form.');
+
+        $staff = $actor->staff;
+        abort_if($staff === null, 403, 'Only a doctor can prescribe.');
+
+        if (! DoctorSignature::hasSignature($staff)) {
+            return back()->withErrors(['signature' => 'required'])->withInput();
         }
 
-        $pdf = $this->render($patientModel, $visit, $visit->author?->staff, $formType);
+        $validated = PrescriptionFormValidation::validate($form->form_type, $request->all());
+        if ($validated['fields'] !== []) {
+            return back()->withErrors($validated['fields'])->withInput();
+        }
+
+        $values = $validated['values'];
+        $visit = $form->visit;
+        abort_if($visit === null, 404);
+
+        $oldSnapshot = $this->formSnapshot($form);
+        $oldKey = $form->pdf_key;
+
+        $pdfKey = $oldKey;
+        if ($form->form_type !== PrescriptionForm::TYPE_OCULAR_MOTILITY) {
+            $pdf = $this->render($form->patient, $visit, $form->form_type, $values, $staff);
+            $pdfKey = 'prescription-form-'.(string) Str::uuid().'.pdf';
+            Storage::put($pdfKey, $pdf);
+        }
+
+        $form->fill([
+            'form_data' => $values,
+            'pdf_key' => $pdfKey,
+            'prescriber_name' => $staff->full_name,
+            'prescriber_qualification' => $staff->job_title,
+            'prescriber_registration' => $staff->registration,
+        ])->save();
+
+        if ($oldKey !== null && $oldKey !== $pdfKey) {
+            try {
+                Storage::remove($oldKey);
+            } catch (\Throwable) {
+                // Best-effort: a missing old blob must not fail the update.
+            }
+        }
 
         Audit::write(
             'PrescriptionForm',
-            (string) $visit->id,
-            'PRESCRIPTION_FORM_PRINTED',
-            null,
-            ['formType' => $formType, 'visitId' => (string) $visit->id],
-            ['id' => $actor->id, 'name' => $actor->name],
+            $form->id,
+            'PRESCRIPTION_FORM_UPDATED',
+            $oldSnapshot,
+            $this->formSnapshot($form->fresh()),
+            $this->actor($request),
         );
 
-        return response($pdf, 200, [
-            'Content-Type' => 'application/pdf',
-            'Cache-Control' => 'private, no-store',
-            'Content-Length' => (string) strlen($pdf),
-            'Content-Disposition' => 'inline; filename="'.$this->filename($formType).'"',
-        ]);
+        return $this->backToPatient($form->patient_id, $visit->id)->with('status', __('prescription.formSaved'));
     }
 
     /** GET /patients/{patient}/prescriptions/{prescription} — view / print a saved PDF. */
@@ -142,10 +259,35 @@ class PrescriptionFormController extends Controller
         $actor = $request->user();
         abort_unless(Roles::canManage($actor->role) || $actor->isDoctor(), 403);
 
-        $form = PrescriptionForm::where('id', $prescription)
-            ->where('patient_id', $patient)
-            ->first();
-        abort_if($form === null, 404);
+        $form = $this->findForm($patient, $prescription);
+
+        if ($form->form_type === PrescriptionForm::TYPE_OCULAR_MOTILITY) {
+            Audit::write(
+                'PrescriptionForm',
+                $form->id,
+                'PRESCRIPTION_FORM_VIEWED',
+                null,
+                null,
+                $this->actor($request),
+            );
+
+            $staff = $form->prescriber?->staff;
+            $values = is_array($form->form_data) ? $form->form_data : [];
+
+            return response()->view('prescriptions.form', [
+                'patient' => $form->patient,
+                'formType' => $form->form_type,
+                'values' => $values,
+                'visit' => $form->visit,
+                'visitDate' => $form->visit?->visit_date?->format('Y-m-d') ?? (string) ($values['date'] ?? ''),
+                'form' => $form,
+                'action' => route('clinical.show', $form->patient_id),
+                'staff' => $staff,
+                'signatureUrl' => $this->signatureUrl($staff),
+                'isEditing' => false,
+                'readOnly' => true,
+            ]);
+        }
 
         $key = $form->pdf_key;
         try {
@@ -164,36 +306,116 @@ class PrescriptionFormController extends Controller
             $action,
             null,
             null,
-            ['id' => $actor->id, 'name' => $actor->name],
+            $this->actor($request),
         );
 
         return response($data, 200, [
             'Content-Type' => 'application/pdf',
-            'Cache-Control' => 'private, max-age=300',
+            'Cache-Control' => 'private, no-store',
             'Content-Length' => (string) strlen($data),
             'Content-Disposition' => 'inline; filename="'.$this->filename($form->form_type).'"',
         ]);
     }
 
     // ------------------------------------------------------------------
-    // Assembly of the form payload from the visit + patient + staff record.
+    // Helpers
     // ------------------------------------------------------------------
 
-    private function render(Patient $patient, ClinicalVisit $visit, ?Staff $staff, string $formType): string
+    private function findForm(string $patient, string $prescription): PrescriptionForm
+    {
+        $form = PrescriptionForm::with(['patient', 'visit'])
+            ->where('id', $prescription)
+            ->where('patient_id', $patient)
+            ->first();
+        abort_if($form === null, 404);
+
+        return $form;
+    }
+
+    /**
+     * Find the visit the form belongs to. When the form was opened from the
+     * new-visit panel there is no visit yet: reuse a visit on the same patient
+     * and date, else create it with the doctor as author.
+     *
+     * @param  array<string, mixed>  $values
+     * @param  array<string, string>  $fields
+     */
+    private function resolveVisit(Request $request, Patient $patient, array $values, array &$fields): ClinicalVisit
+    {
+        $visitId = (string) $request->input('visit', '');
+        if ($visitId !== '') {
+            $visit = ClinicalQueries::findVisit($visitId);
+            if ($visit === null || (string) $visit->patient_id !== (string) $patient->id) {
+                abort(404);
+            }
+
+            return $visit;
+        }
+
+        $date = (string) ($values['date'] ?? $request->input('visitDate', ''));
+        $today = ClinicTime::clinicDateKey(ClinicTime::nowUtc(), Settings::timezone());
+        if (! $this->isValidDate($date) || $date > $today) {
+            $fields['visitDate'] = 'invalidDate';
+
+            return ClinicalVisit::make(['patient_id' => $patient->id]);
+        }
+
+        $visit = ClinicalVisit::where('patient_id', $patient->id)
+            ->whereDate('visit_date', $date)
+            ->orderByDesc('created_at')
+            ->first();
+
+        if ($visit !== null) {
+            return $visit;
+        }
+
+        $visit = ClinicalVisit::create([
+            'patient_id' => $patient->id,
+            'author_id' => $request->user()->id,
+            'visit_date' => $date,
+        ]);
+
+        Audit::write(
+            'ClinicalVisit',
+            $visit->id,
+            'CLINICAL_VISIT_CREATED',
+            null,
+            [
+                'patientId' => $visit->patient_id,
+                'authorId' => $visit->author_id,
+                'visitDate' => $visit->visit_date?->format('Y-m-d'),
+                'source' => 'prescription_form',
+            ],
+            $this->actor($request),
+        );
+
+        return $visit;
+    }
+
+    /**
+     * @param  array<string, mixed>  $values
+     */
+    private function render(Patient $patient, ClinicalVisit $visit, string $formType, array $values, ?Staff $staff): string
     {
         $builder = new PrescriptionForms;
+        $data = $this->formData($patient, $visit, $values, $staff);
 
         return match ($formType) {
-            PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => $builder->eyeCard($this->formData($patient, $visit, $staff, $formType)),
-            PrescriptionForm::TYPE_SICK_LEAVE => $builder->sickLeave($this->formData($patient, $visit, $staff, $formType)),
-            default => $builder->prescriptionPaper($this->formData($patient, $visit, $staff, $formType)),
+            PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD => $builder->eyeCard($data),
+            PrescriptionForm::TYPE_SICK_LEAVE => $builder->sickLeave($data),
+            PrescriptionForm::TYPE_OCULAR_MOTILITY => '',
+            default => $builder->prescriptionPaper($data),
         };
     }
 
     /**
+     * The print payload: entered form values plus the clinic letterhead and
+     * the prescriber snapshot. The visit is only used for its date.
+     *
+     * @param  array<string, mixed>  $values
      * @return array<string, mixed>
      */
-    private function formData(Patient $patient, ClinicalVisit $visit, ?Staff $staff, string $formType): array
+    private function formData(Patient $patient, ClinicalVisit $visit, array $values, ?Staff $staff): array
     {
         $sexLabel = match ($patient->sex) {
             'MALE' => 'Male',
@@ -202,120 +424,101 @@ class PrescriptionFormController extends Controller
             default => '—',
         };
         $age = $patient->age === null ? '—' : (string) $patient->age;
-        $visitDate = $visit->visit_date?->format('Y-m-d') ?? '';
 
         $common = [
             'clinicNameEn' => __t('prescription.clinicNameEn'),
             'clinicNameAm' => __t('prescription.clinicNameAm'),
             'clinicPhone' => trim((string) Settings::get('clinic_phone', '')),
             'clinicAddress' => trim((string) Settings::get('clinic_address', '')),
-            'date' => $visitDate,
-            'cardNo' => $patient->system_id ?? '—',
-            'name' => $patient->full_name,
-            'age' => $age,
-            'sex' => $sexLabel,
+            'date' => (string) ($values['date'] ?? $visit->visit_date?->format('Y-m-d') ?? ''),
+            'name' => (string) ($values['patientName'] ?? $patient->full_name),
+            'cardNo' => (string) ($values['cardNo'] ?? $patient->system_id ?? ''),
+            'age' => (string) ($values['age'] ?? $age),
+            'sex' => (string) ($values['sex'] ?? $sexLabel),
             'prescribedBy' => $staff?->full_name ?? '',
             'prescriberName' => $staff?->full_name ?? '',
             'prescriberQualification' => $staff?->job_title ?? '',
             'prescriberRegistration' => $staff?->registration ?? '',
+            'signatureImage' => DoctorSignature::bytesFor($staff),
+        ];
+
+        return array_merge($common, $values);
+    }
+
+    /**
+     * The initial display values for a blank form. Patient demographics are
+     * prefilled for the two prescription forms; the sick-leave certificate
+     * starts empty because it never pulls patient or visit data.
+     *
+     * @return array<string, mixed>
+     */
+    private function blankValues(Patient $patient, string $formType): array
+    {
+        $sexLabel = match ($patient->sex) {
+            'MALE' => 'Male',
+            'FEMALE' => 'Female',
+            'OTHER' => 'Other',
+            default => '',
+        };
+
+        if ($formType === PrescriptionForm::TYPE_SICK_LEAVE) {
+            return ['text' => ''];
+        }
+
+        if ($formType === PrescriptionForm::TYPE_OCULAR_MOTILITY) {
+            return [];
+        }
+
+        $identity = [
+            'patientName' => (string) $patient->full_name,
+            'age' => $patient->age === null ? '' : (string) $patient->age,
+            'sex' => $sexLabel,
+            'cardNo' => (string) ($patient->system_id ?? ''),
         ];
 
         if ($formType === PrescriptionForm::TYPE_EYE_PRESCRIPTION_CARD) {
-            return array_merge($common, [
-                'odDistantVision' => $visit->va_unaided_od ?? '',
-                'odDistantSph' => $visit->rx_od_sphere ?? '',
-                'odDistantCyl' => $visit->rx_od_cylinder ?? '',
-                'odDistantAxis' => $visit->rx_od_axis ?? '',
-                'odDistantVa' => $visit->aided_va_od ?? '',
-                'osDistantVision' => $visit->va_unaided_os ?? '',
-                'osDistantSph' => $visit->rx_os_sphere ?? '',
-                'osDistantCyl' => $visit->rx_os_cylinder ?? '',
-                'osDistantAxis' => $visit->rx_os_axis ?? '',
-                'osDistantVa' => $visit->aided_va_os ?? '',
-                'odCloseSph' => $visit->add_od ?? '',
-                'osCloseSph' => $visit->add_os ?? '',
-                'distancePd' => $visit->pd_mm ?? '',
+            return array_merge($identity, [
+                'date' => '',
+                'distancePd' => '',
                 'nearPd' => '',
+                'lensOptions' => [],
             ]);
         }
 
-        if ($formType === PrescriptionForm::TYPE_SICK_LEAVE) {
-            $from = $visit->sick_leave_from;
-            $to = $visit->sick_leave_to;
-            $days = ($from !== null && $to !== null && $to->greaterThanOrEqualTo($from))
-                ? (string) ((int) $from->diffInDays($to) + 1)
-                : '';
-
-            return array_merge($common, [
-                'patientName' => $patient->full_name,
-                'diagnosis' => $visit->assessment ?? '',
-                'sickLeaveFrom' => $from?->format('Y-m-d') ?? '',
-                'sickLeaveTo' => $to?->format('Y-m-d') ?? '',
-                'sickLeaveDays' => $days,
-                'sickLeaveReason' => $visit->sick_leave_reason ?? '',
-                'resumeDate' => $to !== null ? $to->copy()->addDay()->format('Y-m-d') : '',
-            ]);
-        }
-
-        return array_merge($common, [
-            'patientName' => $patient->full_name,
+        return array_merge($identity, [
+            'date' => '',
             'weight' => '',
-            'telNo' => $patient->phone_e164 ?? '',
+            'inpatient' => false,
+            'outpatient' => false,
+            'start' => false,
+            'refill' => false,
             'address' => '',
             'region' => '',
             'town' => '',
             'woreda' => '',
             'kebele' => '',
             'houseNo' => '',
-            'diagnosis' => $visit->assessment ?? '',
-            'treatments' => $this->treatmentLines($visit),
+            'telNo' => (string) ($patient->phone_e164 ?? ''),
+            'diagnosis' => '',
+            'treatments' => [],
         ]);
     }
 
-    /**
-     * The visit's treatment lines for the prescription paper, one entry per
-     * printed row. Visits recorded before structured lines existed fall back
-     * to their free-text Rx drugs, split one line per entry.
-     *
-     * @return list<array<string, string>>
-     */
-    private function treatmentLines(ClinicalVisit $visit): array
+    private function signatureUrl(?Staff $staff): ?string
     {
-        $blank = array_fill_keys(array_keys(ClinicalValidation::TREATMENT_FIELDS), '');
+        return DoctorSignature::keyFromUrl($staff?->signature_url) === null
+            ? null
+            : $staff?->signature_url;
+    }
 
-        if (is_array($visit->treatments) && $visit->treatments !== []) {
-            $lines = [];
-            foreach ($visit->treatments as $row) {
-                if (! is_array($row)) {
-                    continue;
-                }
-                $line = array_map(
-                    static fn (mixed $v): string => is_scalar($v) ? trim((string) $v) : '',
-                    array_merge($blank, array_intersect_key($row, $blank)),
-                );
-                if (implode('', $line) !== '') {
-                    $lines[] = $line;
-                }
-            }
-
-            if ($lines !== []) {
-                return $lines;
-            }
+    private function isValidDate(string $value): bool
+    {
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) !== 1) {
+            return false;
         }
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
 
-        if (trim((string) $visit->rx_drugs) !== '') {
-            $lines = [];
-            foreach (preg_split('/\r\n|\r|\n|;/u', (string) $visit->rx_drugs) ?: [] as $entry) {
-                $entry = trim($entry);
-                if ($entry !== '') {
-                    $lines[] = array_merge($blank, ['drugName' => $entry]);
-                }
-            }
-
-            return $lines;
-        }
-
-        return [];
+        return $date !== false && $date->format('Y-m-d') === $value;
     }
 
     /**
@@ -327,6 +530,7 @@ class PrescriptionFormController extends Controller
             'patientId' => $form->patient_id,
             'visitId' => $form->visit_id,
             'formType' => $form->form_type,
+            'formData' => $form->form_data,
             'prescriberName' => $form->prescriber_name,
             'prescriberQualification' => $form->prescriber_qualification,
             'prescriberRegistration' => $form->prescriber_registration,
@@ -340,5 +544,23 @@ class PrescriptionFormController extends Controller
             PrescriptionForm::TYPE_SICK_LEAVE => 'sick-leave-certificate.pdf',
             default => 'prescription-paper.pdf',
         };
+    }
+
+    /**
+     * @return array{id: string, name: string}
+     */
+    private function actor(Request $request): array
+    {
+        return ['id' => (string) $request->user()->id, 'name' => (string) $request->user()->name];
+    }
+
+    private function backToPatient(string $patientId, ?string $visitId = null): RedirectResponse
+    {
+        $url = "/patients/{$patientId}/clinical";
+        if ($visitId !== null && $visitId !== '') {
+            $url .= '#visit-'.$visitId;
+        }
+
+        return redirect($url);
     }
 }

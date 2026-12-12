@@ -22,12 +22,8 @@ class ClinicalVisit extends Model
         'patient_id',
         'author_id',
         'visit_date',
-        // History
+        // Clinical notes
         'chief_complaint',
-        'hpn_yes',
-        'hpn_details',
-        'dm_yes',
-        'dm_details',
         // Visual acuity unaided
         'va_unaided_od',
         'va_unaided_os',
@@ -48,8 +44,9 @@ class ClinicalVisit extends Model
         // Aided VA
         'aided_va_od',
         'aided_va_os',
-        // PD
+        // PD (distance and near)
         'pd_mm',
+        'pd_near_mm',
         // Eye pressure
         'iop_od',
         'iop_os',
@@ -69,36 +66,17 @@ class ClinicalVisit extends Model
         // Back of eye
         'fundus_od',
         'fundus_os',
-        // Assessment & Prescription
+        // Assessment and visit notes
         'assessment',
         'add_od',
         'add_os',
-        'rx_od_sphere',
-        'rx_od_cylinder',
-        'rx_od_axis',
-        'rx_os_sphere',
-        'rx_os_cylinder',
-        'rx_os_axis',
-        'rx_drugs',
-        // Treatment given, one line per medicine (see migration for shape)
-        'treatments',
-        // Clinical notes
         'notes',
-        // Sick leave (printed medical certificate)
-        'sick_leave_from',
-        'sick_leave_to',
-        'sick_leave_reason',
     ];
 
     protected function casts(): array
     {
         return [
             'visit_date' => 'date',
-            'hpn_yes' => 'boolean',
-            'dm_yes' => 'boolean',
-            'sick_leave_from' => 'date',
-            'sick_leave_to' => 'date',
-            'treatments' => 'array',
         ];
     }
 
